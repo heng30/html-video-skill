@@ -46,10 +46,10 @@ pub fn run(args: Args) -> Result<()> {
     runtime.block_on(run_async(args))
 }
 
-struct TempProfile(PathBuf);
+pub(crate) struct TempProfile(PathBuf);
 
 impl TempProfile {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -58,6 +58,10 @@ impl TempProfile {
             "html-video-screenshot-{}-{nanos}",
             std::process::id()
         )))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
     }
 }
 
@@ -111,7 +115,7 @@ fn parse_range(range: &str, total: usize) -> Result<Vec<usize>> {
     Ok(indexes)
 }
 
-fn find_chrome(cli: Option<PathBuf>) -> Result<PathBuf> {
+pub(crate) fn find_chrome(cli: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(path) = cli {
         if !path.is_file() {
             bail!("Chromium not found: {}", path.display());
@@ -208,6 +212,20 @@ fn cover_name(w: f64, h: f64) -> Result<&'static str> {
     )
 }
 
+/// 截图后端统一的 Chromium 启动参数，`motion` 逐帧渲染也用它。
+pub(crate) fn chrome_config(chrome: PathBuf, profile: &Path) -> Result<BrowserConfig> {
+    BrowserConfig::builder()
+        .chrome_executable(chrome)
+        .user_data_dir(profile)
+        .arg("--no-sandbox")
+        .arg("--disable-gpu")
+        .arg("--disable-dev-shm-usage")
+        .arg("--hide-scrollbars")
+        .window_size(VIEWPORT_WIDTH as u32, VIEWPORT_HEIGHT as u32)
+        .build()
+        .map_err(|e| anyhow!("invalid Chromium config: {e}"))
+}
+
 async fn activate(page: &Page, index: usize) -> Result<()> {
     page.evaluate_expression(activate_js(index))
         .await
@@ -299,16 +317,7 @@ async fn run_async(args: Args) -> Result<()> {
     std::fs::create_dir_all(&args.output)?;
     let profile = TempProfile::new();
 
-    let config = BrowserConfig::builder()
-        .chrome_executable(chrome)
-        .user_data_dir(&profile.0)
-        .arg("--no-sandbox")
-        .arg("--disable-gpu")
-        .arg("--disable-dev-shm-usage")
-        .arg("--hide-scrollbars")
-        .window_size(VIEWPORT_WIDTH as u32, VIEWPORT_HEIGHT as u32)
-        .build()
-        .map_err(|e| anyhow!("invalid Chromium config: {e}"))?;
+    let config = chrome_config(chrome, &profile.0)?;
     let (mut browser, mut handler) = Browser::launch(config)
         .await
         .context("failed to launch Chromium (set --chrome-path)")?;

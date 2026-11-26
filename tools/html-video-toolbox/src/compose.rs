@@ -100,57 +100,15 @@ pub fn run(args: Args) -> Result<()> {
     if pages.is_empty() {
         bail!("no pages in pages.json");
     }
-    let timeline = require(&root.join("voice/timeline.json"))?;
-    let sentences = timeline["sentences"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let total_ms = timeline["total_ms"].as_i64().unwrap_or(0);
-
-    let mut expected_from = 1i64;
-    for page in &pages {
-        let from = page["from"].as_i64().unwrap_or(0);
-        let to = page["to"].as_i64().unwrap_or(0);
-        if from != expected_from {
-            bail!(
-                "pages.json sentence ranges not contiguous: expected from={expected_from}, got {from}"
-            );
-        }
-        if to < from {
-            bail!("pages.json to is less than from: {page}");
-        }
-        expected_from = to + 1;
-    }
-    if expected_from != sentences.len() as i64 + 1 {
-        bail!(
-            "pages.json does not cover all sentences (covered {}, of {})",
-            expected_from - 1,
-            sentences.len()
-        );
-    }
-
-    let mut starts: Vec<i64> = Vec::with_capacity(pages.len());
-    let mut turns: Vec<(i64, i64)> = Vec::with_capacity(pages.len());
-    for (pos, page) in pages.iter().enumerate() {
-        if pos == 0 {
-            starts.push(0);
-            continue;
-        }
-        let from = page["from"].as_i64().unwrap_or(1) as usize;
-        let start_ms = sentences[from - 1]["start_ms"].as_i64().unwrap_or(0);
-        let start = (start_ms - PAGE_LEAD_MS).max(starts[pos - 1] + 100);
-        starts.push(start);
-        // 切页前面的静默：上一句结束到这一句开口。
-        let prev_end = sentences[from.saturating_sub(2)]["end_ms"]
-            .as_i64()
-            .unwrap_or(start);
-        turns.push((start, (start_ms - prev_end).max(0)));
-    }
-    let mut ends: Vec<i64> = starts[1..].to_vec();
-    ends.push(total_ms);
-    if starts.iter().zip(&ends).any(|(start, end)| end <= start) {
-        bail!("non-positive page duration in timeline");
-    }
+    let (sentences, total_ms) = crate::timeline::read_timeline(&root)?;
+    let segments = crate::timeline::segments(&pages, &sentences, total_ms, PAGE_LEAD_MS)?;
+    let starts: Vec<i64> = segments.iter().map(|s| s.start_ms).collect();
+    let ends: Vec<i64> = segments.iter().map(|s| s.end_ms).collect();
+    let turns: Vec<(i64, i64)> = segments
+        .iter()
+        .skip(1)
+        .map(|s| (s.start_ms, s.silence_ms))
+        .collect();
 
     let mut slides = Vec::with_capacity(pages.len());
     for page in &pages {

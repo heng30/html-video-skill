@@ -1,12 +1,14 @@
 mod asr;
 mod check;
 mod compose;
+mod motion;
 mod pages;
 mod quality;
 mod screenshot;
 mod selftest;
 mod state;
 mod text;
+mod timeline;
 mod tts;
 mod verify;
 
@@ -44,6 +46,8 @@ enum Command {
     TtsAudit(tts::AuditArgs),
     /// slides + audio -> final.mp4 without subtitles
     Compose(compose::Args),
+    /// animated shots (motion.html) -> final-dyn.mp4, frame-accurate seek rendering
+    Motion(motion::Args),
     /// final video acceptance
     Verify(verify::Args),
     /// model-free selftest
@@ -62,6 +66,7 @@ fn main() {
         Command::Asr(args) => asr::run(args),
         Command::TtsAudit(args) => tts::audit(args),
         Command::Compose(args) => compose::run(args),
+        Command::Motion(args) => motion::run(args),
         Command::Verify(args) => verify::run(args),
         Command::Selftest => selftest::run(),
     };

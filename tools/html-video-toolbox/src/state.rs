@@ -4,7 +4,7 @@ use clap::Subcommand;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-pub const STEPS: [&str; 10] = [
+pub const STEPS: [&str; 11] = [
     "fetch",
     "slides",
     "script",
@@ -15,6 +15,7 @@ pub const STEPS: [&str; 10] = [
     "tts",
     "compose",
     "verify",
+    "motion",
 ];
 
 #[derive(Subcommand)]
@@ -36,6 +37,7 @@ fn required(step: &str) -> &'static [&'static str] {
         "tts-text" => &["speech.tts.txt"],
         "tts" => &["voice/full.wav", "subs/final.srt"],
         "compose" => &["final.mp4", "final.srt"],
+        "motion" => &["shots.json", "motion.html", "final-dyn.mp4"],
         _ => &[],
     }
 }
@@ -52,6 +54,7 @@ fn hint(step: &str) -> Option<&'static str> {
         "tts" => "run tts to synthesize audio and subtitles",
         "compose" => "run compose to build the video",
         "verify" => "run verify for acceptance",
+        "motion" => "write shots.json + motion.html, run motion, then burn final.ass into final-dyn.mp4",
         _ => return None,
     })
 }

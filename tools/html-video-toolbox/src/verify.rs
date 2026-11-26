@@ -80,7 +80,9 @@ pub fn evaluate(root: &Path) -> Value {
     let progress = root.join("progress.json");
     if progress.exists() {
         let data = read_json(&progress).unwrap_or(json!({}));
-        for step in STEPS.iter().filter(|step| **step != "verify") {
+        // 只查 verify 之前的步骤：motion 在 verify 之后，不能反过来卡住验收。
+        let upto = STEPS.iter().position(|step| *step == "verify").unwrap_or(STEPS.len());
+        for step in STEPS[..upto].iter() {
             if data["steps"][step]["status"].as_str() != Some("done") {
                 problems.push(format!("step not marked done: {step}"));
             }

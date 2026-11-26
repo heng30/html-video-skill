@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>motion</title>
+<style>
+/* 动态画面模板（motion.html）。与 base.css / skeleton.html 的静态版完全独立。
+   画框固定 1920×1080，渲染由 `html-video-toolbox motion` 逐帧 seek 驱动。
+
+   铁律：这里不写 @keyframes / transition / requestAnimationFrame / Date.now。
+   每一帧的画面都只是 `--p`（0→1 进度）的函数，seek 设值即定格，重复渲染结果一致。 */
+
+@font-face {
+  font-family: "Noto Sans CJK SC";
+  src: url("fonts/NotoSansCJK-VF.otf.ttc") format("collection");
+  font-weight: 100 900;
+  font-style: normal;
+}
+@font-face {
+  font-family: "Noto Serif CJK SC";
+  src: url("fonts/NotoSerifCJK-VF.otf.ttc") format("collection");
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: "Noto Sans Mono CJK SC";
+  src: url("fonts/NotoSansMonoCJK-VF.otf.ttc") format("collection");
+  font-weight: 100 900;
+  font-style: normal;
+}
+
+:root {
+  --sans: "Noto Sans CJK SC", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --serif: "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --mono: "Noto Sans Mono CJK SC", "SF Mono", "JetBrains Mono", monospace;
+  --ink: #111413;
+  --text: #22272c;
+  --muted: #6c7572;
+  --signal: #f74c00;
+  --paper: #ffffff;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: #000;
+  font-family: var(--sans);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 舞台：所有镜头叠在同一处，只有 .active 参与绘制 */
+.stage { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.shot { position: absolute; inset: 0; display: none; background: #fff; }
+.shot.active { display: block; }
+
+/* 视差层：不同 data-speed 的图层在 seek 里按 progress 轻微位移 */
+.layer { position: absolute; inset: 0; }
+.layer > img, .layer > video {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.scrim {
+  position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(8,10,10,.78) 0%, rgba(8,10,10,.42) 46%, rgba(8,10,10,.06) 78%);
+}
+.scrim.bottom {
+  background: linear-gradient(0deg, rgba(8,10,10,.8) 0%, rgba(8,10,10,.2) 44%, rgba(8,10,10,0) 70%);
+}
+
+/* 版心。bottom 留 240px：成片会在底部烧字幕（Fontsize 80 + MarginV 30，占 y≈940–1050），
+   压到 128px 正文会和字幕叠在一起。 */
+.body {
+  position: absolute;
+  left: 128px; right: 128px; bottom: 240px;
+  display: flex; flex-direction: column; gap: 26px;
+}
+.top {
+  position: absolute;
+  left: 128px; right: 128px; top: 96px;
+  display: flex; align-items: center; gap: 24px;
+}
+
+/* 排版 */
+.kicker {
+  font-size: 26px; font-weight: 600; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--signal);
+}
+.title { font-size: 96px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+.title.lg { font-size: 132px; }
+.title.sm { font-size: 72px; }
+.lede { font-size: 38px; line-height: 1.5; font-weight: 400; color: var(--text); }
+.hl { color: var(--signal); }
+.on-dark .title, .on-dark .lede { color: #fff; }
+.on-dark .lede { color: rgba(255,255,255,.82); }
+.on-dark .kicker { color: #ff6a22; }
+
+.rule { width: 84px; height: 6px; background: var(--signal); border-radius: 3px; }
+
+/* 指标块：数字用 data-anim="count" 滚动 */
+.metrics { display: flex; gap: 72px; align-items: flex-end; }
+.metric { display: flex; flex-direction: column; gap: 8px; }
+.metric .value {
+  font-size: 92px; font-weight: 800; line-height: 1; letter-spacing: -.03em;
+  color: var(--signal); font-variant-numeric: tabular-nums;
+}
+.metric .label { font-size: 26px; color: var(--muted); letter-spacing: .04em; }
+.on-dark .metric .label { color: rgba(255,255,255,.66); }
+
+/* 满屏配图背景：左浓右淡的白色蒙版，右侧透出图、左侧托住文字 */
+.side-img { position: absolute; inset: 0; overflow: hidden; }
+.side-img img { width: 100%; height: 100%; object-fit: cover; display: block; filter: saturate(.85) blur(1px); }
+.side-img::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, rgba(255,255,255,.97) 0%, rgba(255,255,255,.94) 44%,
+    rgba(255,255,255,.82) 76%, rgba(255,255,255,.68) 100%);
+}
+
+/* 图为底的卡片 */
+.figure { position: absolute; border-radius: 12px; overflow: hidden; box-shadow: 0 40px 90px rgba(0,0,0,.32); }
+.figure img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.caption {
+  position: absolute; right: 128px; bottom: 44px;
+  font-size: 22px; color: rgba(255,255,255,.62); letter-spacing: .04em;
+}
+.body.mid { top: 50%; bottom: auto; transform: translateY(-50%); }
+
+/* 标签行 */
+.tags { display: flex; gap: 20px; flex-wrap: wrap; }
+.tag {
+  font-size: 40px; font-weight: 700; letter-spacing: -.01em;
+  padding: 18px 34px; border-radius: 8px; background: #eceeed; color: var(--ink);
+  border: 2px solid rgba(17,20,19,.16);
+}
+.tag.hot { background: var(--signal); color: #fff; }
+
+/* 双栏对比 */
+.cols { display: flex; gap: 64px; align-items: stretch; }
+.col {
+  flex: 1; display: flex; flex-direction: column; gap: 18px;
+  padding: 44px 40px; border-radius: 12px; background: #eceeed;
+  border: 2px solid rgba(17,20,19,.16);
+}
+.col.hot { background: #101413; }
+.col.hot .col-title { color: #fff; }
+.col.hot .col-text { color: rgba(255,255,255,.78); }
+.col-title { font-size: 52px; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; }
+.col-text { font-size: 30px; line-height: 1.5; color: var(--soft); }
+.badge { font-size: 24px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--signal); }
+
+/* 代码块与目录树 */
+.code {
+  font-family: var(--mono); font-size: 34px; line-height: 1.62;
+  background: #0e1211; color: #e6eae8; border-radius: 12px;
+  padding: 40px 46px; white-space: pre;
+}
+.code .bad { color: #ff5b4a; text-decoration: line-through; }
+.node { border: 2px solid rgba(17,20,19,.16); }
+.code .cm { color: #7f8b86; }
+.tree { font-family: var(--mono); font-size: 34px; line-height: 1.7; color: var(--text); }
+.tree i { color: var(--muted); font-style: normal; }
+
+/* 动效原语：全部只读 --p，不读时钟 */
+[data-anim] { --p: 0; }
+[data-anim="fade"] { opacity: var(--p); }
+[data-anim="rise"] {
+  opacity: var(--p);
+  transform: translateY(calc((1 - var(--p)) * 48px));
+}
+[data-anim="sink"] {
+  opacity: var(--p);
+  transform: translateY(calc((1 - var(--p)) * -48px));
+}
+[data-anim="zoom-in"] { transform: scale(calc(1 + var(--p) * 0.14)); }
+[data-anim="zoom-out"] { transform: scale(calc(1.14 - var(--p) * 0.14)); }
+[data-anim="pan-left"] { transform: translateX(calc(4% - var(--p) * 8%)) scale(1.12); }
+[data-anim="pan-right"] { transform: translateX(calc(-4% + var(--p) * 8%)) scale(1.12); }
+[data-anim="tilt-up"] { transform: translateY(calc(3% - var(--p) * 6%)) scale(1.14); }
+[data-anim="wipe"] { clip-path: inset(0 calc((1 - var(--p)) * 100%) 0 0); }
+[data-anim="wipe-up"] { clip-path: inset(calc((1 - var(--p)) * 100%) 0 0 0); }
+[data-anim="grow"] { transform: scaleX(var(--p)); transform-origin: left center; }
+[data-anim="slide-left"] { opacity: var(--p); transform: translateX(calc((1 - var(--p)) * 96px)); }
+
+.anim-wrap { overflow: hidden; display: block; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+
+  <!-- 镜头 01 · 图文封面：Ken Burns 字幕层 + 标题升起 + 遮罩揭示 -->
+  <section class="shot on-dark">
+    <div class="layer"><img src="shots/img-01.jpg" data-anim="zoom-in" data-dur="9" /></div>
+    <div class="scrim"></div>
+    <div class="body">
+      <div class="rule" data-anim="grow" data-cue="1" data-dur="0.6"></div>
+      <h1 class="title lg" data-anim="rise" data-cue="1" data-dur="0.9">在这里写<span class="hl">主标题</span></h1>
+      <p class="lede" data-anim="rise" data-cue="2" data-dur="0.9">一句导语，交代这篇在讲什么。</p>
+    </div>
+    <div class="caption" data-anim="fade" data-cue="2">图片来源 · Wikimedia Commons</div>
+  </section>
+
+  <!-- 镜头 02 · 数据：指标滚动 + 三张图依次揭示。
+       每个 .metric 自己带一条同 cue 的 fade：不然没开口时它先把「0」亮在那儿。 -->
+  <section class="shot">
+    <div class="body" style="bottom:auto; top:50%; transform:translateY(-50%)">
+      <div class="kicker" data-anim="rise" data-cue="1">关键数字</div>
+      <div class="metrics">
+        <div class="metric" data-anim="fade" data-cue="1" data-dur="0.5">
+          <div class="value" data-anim="count" data-from="0" data-to="42" data-cue="1" data-dur="1.1">0</div>
+          <div class="label" data-anim="fade" data-cue="2">个百分点</div>
+        </div>
+        <div class="metric" data-anim="fade" data-cue="2" data-dur="0.5">
+          <div class="value" data-anim="count" data-from="0" data-to="3.8" data-decimals="1" data-cue="2" data-dur="1.1">0</div>
+          <div class="label" data-anim="fade" data-cue="3">倍</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(() => {
+  const shots = Array.from(document.querySelectorAll('.shot'));
+  const ease = (p) => 1 - Math.pow(1 - p, 3);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  let active = -1;
+  let duration = 0;
+  let progress = 0;
+  // 本镜头内每句开口的相对秒数，由 motion 子命令从 voice/timeline.json 注入。
+  let cues = [];
+
+  function paint(shot, t) {
+    // 镜头不做淡入淡出：两端淡到透明，两个镜头叠起来就是一段黑屏。
+    // 过渡交给渲染器的 xfade 交叉溶解。
+    for (const el of shot.querySelectorAll('[data-anim]')) {
+      // data-cue="N"：本镜头第 N 句开口时开始；data-delay 是它之后的额外偏移。
+      const cue = el.dataset.cue ? cues[parseInt(el.dataset.cue, 10) - 1] : undefined;
+      const delay = (cue ?? 0) + parseFloat(el.dataset.delay ?? '0');
+      const dur = parseFloat(el.dataset.dur ?? '0.9');
+      const p = ease(clamp((t - delay) / Math.max(dur, 1e-3), 0, 1));
+      el.style.setProperty('--p', p.toFixed(4));
+
+      if (el.dataset.anim === 'count') {
+        const from = parseFloat(el.dataset.from ?? '0');
+        const to = parseFloat(el.dataset.to ?? '0');
+        const decimals = parseInt(el.dataset.decimals ?? '0', 10);
+        const suffix = el.dataset.suffix ?? '';
+        const value = from + (to - from) * p;
+        el.textContent = value.toLocaleString('zh-CN', {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals,
+        }) + suffix;
+      }
+    }
+  }
+
+  window.__hv = {
+    count: () => shots.length,
+    select(i, seconds, cueTimes) {
+      active = i;
+      duration = seconds;
+      cues = cueTimes ?? [];
+      shots.forEach((shot, k) => shot.classList.toggle('active', k === i));
+    },
+    seek(t) {
+      progress = t;
+      const shot = shots[active];
+      if (shot) paint(shot, t);
+      return t;
+    },
+    seeked: (t) => progress === t,
+  };
+
+  // 浏览器里直接打开预览：按真实时钟播放，渲染时走 seek，不看时钟。
+  if (!navigator.webdriver) {
+    let start = null;
+    const loop = (now) => {
+      start ??= now;
+      const t = (now - start) / 1000;
+      if (t > duration) start = now;
+      window.__hv.seek(t % Math.max(duration, 1));
+      requestAnimationFrame(loop);
+    };
+    window.__hv.select(0, 6);
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
+</html>
