@@ -69,7 +69,7 @@ disable-model-invocation: true
 ├── final-srt.mp4          # 烧好字幕的成片（burn-subs 产物，可选）
 ├── motion.html            # 动效版画面（与 index.html 无关，重新设计）
 ├── shots.json             # 动态镜头表：{"shots":[{"from":1,"to":2},…]}，与 pages.json 同构
-├── shots/                 # 动态版配图 img-01.jpg …
+├── shots/                 # 仅在动效版确实要外部素材时才建（默认不建）
 ├── .motion/               # motion 的逐镜头中间产物 shot-01.mp4 …（可删，删了会重渲）
 │   └── final-dyn-nosub.mp4 # 无字幕母版（重烧字幕的唯一来源，不要删）
 ├── final-dyn.mp4          # 动效版成片（**已烧字幕**，必做产物）
@@ -599,6 +599,8 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 -vf "subtitles=final.ass:fontsdir=f
 
 **画面完全重新设计，不是把 slides 加个 Ken Burns。** 不要拿 `index.html` 改，不要沿用 `.slide` 的版心与字号。
 
+**动效版一律用 `template/motion-scene.html` 的构件画出来：白底 + 墨黑 + 信号橙。不铺照片背景，不把原文配图贴进去，也不去搜素材图。** 照片压在文字底下，观众分不清哪张是文章的证据、哪张是随手找的，而且一路看下来每个镜头都长一个样（实测直接被用户打回）。原文的截图、评分表、架构图要传达的是它说的那件事，不是那堆像素：改成重画的构件（评分表 → `score`，架构 → `split` / `stack`，流程 → `four`）。旧的 `template/motion.html`（Ken Burns + 满屏照片）已废弃，见 §11.4。
+
 ### 11.1 分镜
 
 先写 `shots.json`，与 `pages.json` 同构，但镜头粒度自己定（一句一个镜头也行）：
@@ -609,157 +611,68 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 -vf "subtitles=final.ass:fontsdir=f
 
 `from`/`to` 是 `speech.txt` 的句子序号，必须从 1 连续覆盖到末句，工具会校验。时长**不写**：由 `voice/timeline.json` 的句子时间反推，切镜头点 = 该镜头首句开口前 200ms，所以删掉了「手工填时长导致音画不同步」这个错误源。
 
-### 11.2 配图
+### 11.2 画面：用构件画，不贴图
 
-每个镜头都要有画面。图分两种用法，别混：**`images/` 里的原文配图是插图，搜索来的图才是背景。**
+一个镜头只讲一件事，画面从 §11.3 的 `kind` 里挑，不要另起一套版式。
 
-#### 原文配图（`images/`）= 插图，不是背景
+- **原文配图不贴进画面。** `images/` 里的截图、评分表、架构图是线索不是素材：读懂它给出的结论，再用构件重画。**重画时数字和勾叉必须逐格对照原图**——把原文评分表里 C# 的 `4.5` 抄成 `4.0`，成片里就是一个没人查得出来的假数据。
+- **没有插图的镜头也不需要背景图。** 数字块、纯排版、收尾页用 `big` / `rows` / `stack`，白底就够；画面靠动效活，不靠图。
+- **语义要对得上**：一发多用 `split`、分层用 `stack`、时间上用 `timeline`、比大小用 `bars`、四条并列动线用 `four`、逐行长大的表用 `rows` / `score`。凑不出对应构件就换一种讲法，不要把一张照片硬塞进去充数。
+- `shots/` 目录只在确实需要一张外部素材时才建，默认不建。
 
-`fetch` 抓下来的原文配图是文章自己的证据（截图、基准图、作者拍的现场图）。一律当右侧插图卡片用：白底页面 + `.figure` 卡片，正文版心收窄到左边、图占剩下那块。这类镜头**不要**再铺满屏背景——分不清哪张是文章自带的、哪张是你找的，读者就没法判断哪句有原文撑腰。
+### 11.3 场景模板（动效版只用这一个）
 
-```html
-<div class="body" style="bottom:auto; top:50%; transform:translateY(-50%); right:1010px">
-  <div class="kicker" data-anim="rise" data-cue="1">09 · 代价</div>
-  <h2 class="title sm" data-anim="rise" data-cue="1">…</h2>
-</div>
-<figure class="figure" data-anim="rise" data-cue="2" data-dur="0.7"
-        style="right:88px; top:341px; width:840px; height:398px">
-  <img src="images/img-02.jpg" alt="…" style="object-fit:contain" />
-</figure>
-<div class="caption" data-anim="fade" data-cue="2"
-     style="right:88px; top:757px; width:840px; text-align:right; color:rgba(17,20,19,.5); font-size:22px">原文配图 · Figure 2</div>
-```
-
-- **插图不画边框。** `.figure` 自带投影，再叠一层 `border:2px solid rgba(17,20,19,.16)` 在投影上就是一圈多余的灰框（用户会直接说「插图不要有边框」）。图靠自己的底色分块，`box-shadow` 也一并去掉（`box-shadow:none`）。
-- **卡片必须右侧垂直居中。** 高度按图片原始比例算：`H = 840 × h / w`，超过 600 就反过来定 `H = 600, W = 600 × w / h`；`top = 540 − H/2`。不要写死 `top:240px; height:400px`——那样按比例缩完图卡会偏上，上下留白不对称。图注贴在卡片底 +18px（`top + H + 18`）。
-- **正文右边界跟着卡片宽度走**：`right = 1920 − 88 − W − 56`。固定一个 `right:960px` 时，宽卡会和正文贴住、窄卡（竖版截图）留一大条缝。
-- **标题别折出孤字。** 文本列宽就是上面那个 `right` 撑出来的宽度，宽卡配长标题会折成两行、第二行只剩一个字（`脚本归组，agent 认领` → 只剩「领」）。标题按列宽写短，渲完抽帧发现孤字就改短再 `--only <镜头>` 补渲。
-
-- 图表（`.svg` / 线图、柱图）用 `object-fit: contain`，不许裁；照片用 `cover`。SVG 直接丢进 `<img src>`，Chromium 能渲染，不用先转 PNG。
-- 卡片和正文一样按 `data-cue` 淡入（`.figure` 连同容器一起 fade，别只 fade 里面的 `<img>`）。
-- `caption` 用暗色（`color:rgba(17,20,19,.5)`）写明「原文配图」/「原文基准图」+ 出处，别让人以为素材是你找的。
-- `images/` 有几张就用几张，一张都不许落下；用不上说明分镜设计错了，回去重排 `shots.json`。
-- **任何没有插图的镜头都要配满屏背景图，不只是「原文一张图都没有」的时候。** 有 16 张原文图的片子里，数字块页、纯排版页、收尾页仍然是白底静止画面，用户会说「没有背景图片」。这类镜头用 `.side-img`（白色渐变蒙版托住文字）或满屏图 + `.scrim`（首尾呼应用同一张、换运镜）。按镜头语义各搜一张：机房对应运行时、示波器对应每个 tick、实验室对应 MIL/SIL、电机试验台对应工程模型、电路板对应数字页、记录仪对应观测成本、齿轮对应层级结构。一套七张就够复用，不要每个镜头都重新搜。
-
-#### 搜索来的图 = 满屏背景
-
-不够的画面再去搜。免 key 源里 Wikimedia Commons 最好用，API 一次就能拿到可直接下载的 1920px 缩略图：
+`template/motion-scene.html`：白底 + 墨黑 + 一个信号橙，全部动效由 `seek(t)` 驱动，用它把结构和数据画出来。
+`template/motion.html` 已废弃，别再复制它（§11.4）。
 
 ```bash
-curl -sS --socks5-hostname 127.0.0.1:1084 -A 'Mozilla/5.0' \
-  "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=<关键词>&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url%7Csize&iiurlwidth=1920&format=json"
+cp $SKILL/template/motion-scene.html <slug>/motion.html
+cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生成 ass → 烧字幕
 ```
 
-从结果里挑宽高比最接近 16:9、宽度 ≥ 1200 的，拷 `thumburl` 下载。直连超时就走 `--socks5-hostname 127.0.0.1:1084`（带 `-hostname`，让 DNS 也走代理）。
-**不要在 python 里 `subprocess.run(['curl', ...])` 发请求**，会被网络沙箱拦成超时；用 python 生成 URL 列表，下载交给 shell 的 `curl` 循环。
-`gsrsearch` 选词决定成败：`data center server room` 能出机房，`blueprint` 会出一堆 PDF 扫描件。看到 PDF / `.webm` 海报缩略图就换词。
-有 `PEXELS_API_KEY` / `UNSPLASH_ACCESS_KEY` 就用 API，画质与相关性更好；没有就回落免 key 源，**不阻断**。
+填三样数据就成片：
 
-搜索结果宽高比尽量贴近 16:9，窄图/方图让模板用模糊放大的副本垫底。403/404 就换一张，不为一张图卡住。
+1. `TL`：抄 `voice/timeline.json` 里每句的 `start_ms`
+2. `SHOTS`：句子区间，必须从 1 连续覆盖到末句
+3. `SCENES`：一个镜头一条配置，`kind` 决定构件，`c` 是"本镜头第几句"（1 起，工具把真实开口时间注进 cues）
 
-**搜索结果当满屏背景，不是右半边竖条。** 不要把图缩成右侧 52% 的竖条、把正文挤进剩下的 48%——那样每个镜头都是右边一张图、左边挤成一团，全片一个样。正确做法是满屏铺底 + 白色渐变蒙版（模板的 `.side-img`）：
+| kind | 画面 | 关键字段 |
+|---|---|---|
+| `grid3` | 三块图标卡，图标逐笔描出 | `t / s / icon / c` |
+| `four` | 四条动线：收敛、赛跑、拐进侧池、响应后继续 | `t / s / c / mode`（converge、race、divert、after）|
+| `gauges` | 三根竖条 + 大数字 | `t / v / x / c` |
+| `rows` | 行表，逐行浮起 | `k / v / c` |
+| `score` | 重画的评分表：逐行浮起，✓ / △ / ✕ 一格一格亮 | `n / cells[ok·mid·no] / v / x / hot / c` |
+| `bars` | 横向条形图 | `l / v / x / hot / c` |
+| `stack` | 分层栈 | `t / c` |
+| `flow` | 虚线数据道 + token 流动，可撞闸门、改道、掉落 | `nodes / lane / tokens[{x,c,bad,divert,drop,stall}]` |
+| `split` | 一发多，连线生长后粒子沿曲线流动 | `src / outs / note2` |
+| `timeline` | 时间轴 + 进度带 + 节点脉冲 | `marks[{t,s,c,hot}]` |
+| `trace` | 瀑布图 | `rows[{t,o,w,c}]` |
+| `form` | 字段表 | `k / v / r / c` |
+| `big` | 大数字、大字 | `big / sub` |
 
-```css
-.side-img { position: absolute; inset: 0; overflow: hidden; }
-.side-img img { width: 100%; height: 100%; object-fit: cover; filter: saturate(.85) blur(1px); }
-.side-img::after { /* 左 97% → 右 68% 的白色蒙版，右侧透出图、左侧托住文字 */
-  background: linear-gradient(100deg, rgba(255,255,255,.97) 0%, ... , rgba(255,255,255,.68) 100%); }
-```
+这套模板特有的坑（都踩过）：
 
-背景图镜头用模板默认的满宽版心（`left/right: 128px`），**不要为了避图加 `right:52%`**；只有在放原文插图的那几页才把正文收到左边（`right:960px` 左右）。蒙版浓度统一给一个值就够；确实需要图更显眼时按镜头单独调这一处渐变，不要回到左右分栏。
+- **不画底部进度条**：底部要留给烧录字幕，进度条会和字幕抢位置。
+- **卡片底色必须和画布区分**：白底页面上 `background:#fff` 的卡片等于没有卡片，用 `var(--card)`（暖灰）。
+- **类名别用 `.lane`**：flow 镜头的 SVG 已经占了，四条动线的那个叫 `.lane2`。
+- **SVG 描边要从头画**：`stroke-dashoffset` 取负值（`-L * (1 - p)`）；正值是从尾巴往回退。
+- **连线坐标用 `getBoundingClientRect()` 减 SVG 的 rect**，别用 `offsetLeft`：父级一定位就错位。
+- **一个镜头 1–3 个元素**，元素间隔 8–15 秒正常；旁白句子不上屏（字幕会重复一遍）。
+- **字体路径要改。** 模板里写的是 `url("../fonts/…")`，那是相对 `template/` 的；复制到 `<slug>/motion.html` 后必须改成 `url("fonts/…")`，否则静默回落系统字体、字号和折行全变。
+- **`flow` 难摆，轻易别用。** 节点固定在 `top:0`、虚线道固定在 `lane` 那一行，`lane` 给大了下半屏就是一片空白，节点还会挤成一排靠左。要表达"流过去"优先用 `split`（一发多、连线生长 + 粒子）或 `four`（四条并列动线）。
+- **`four` 的 `converge` 模式收尾会叠成一坨。** 三个点最后收敛到同一点，画面上就是一个粗黑疙瘩。表达"快慢/落后"用 `race`，表达"中途改道"用 `divert`。
+- **`big` 的字数上限。** `bignum` 是 260px 等宽，中英混排时 CJK 与拉丁字母的字宽差很大（`写 Rust` 中间会裂开一条大缝）。`big` 只放 2–4 个汉字或一个数字，完整句子放 `t`（标题）。
 
-图与内容要贴题，不是随便一张照片堆上就行：图书馆对应「库代码」、理线槽对应「通配导入」、齿轮对应「trait 是能力」、挂锁对应「不变量」。语义对不上宁可换图。
+### 11.4 旧模板（已废弃，禁止使用）
 
-### 11.3 画面
 
-```bash
-cp $SKILL/template/motion.html <slug>/motion.html
-cp -r $SKILL/assets/fonts <slug>/fonts    # 已经复制过就跳过
-```
+废弃原因：它默认每个镜头都铺一张照片。画面被照片主导，同一篇文章的不同论点看起来一模一样；搜来的图和论点只是"气氛相关"，原文配图混在背景里也分不清是证据还是配图。用户对成片的原话是「不要使用有背景图片，而是使用动画效果」。
 
-`motion.html` 是 1920×1080 的舞台，一个 `<section class="shot">` 一个镜头，**数量必须等于 `shots.json` 的镜头数**，顺序一致。因为画面是重新设计的，可以自由用模板里的构件：`.layer` 视差层、`.scrim` 压暗、`.title/.lede/.kicker` 排版、`.metrics` 指标块、`.figure` 图文卡片、`.cols/.col` 对比栏、`.code` 代码块、`.flow/.node` 流水线、`.list/.item` 要点。
+看到 `<section class="shot">`、`.side-img`、`.scrim`、`.figure`、`data-anim="zoom-in"` 这类结构就是踩进了旧模板，回去用 §11.3 的 `motion-scene.html` 重写。
 
-**卡片要和白底拉开对比。** 浅色卡片的底色（`#eceeed`）在白底页面上几乎看不见，必须配 `2px solid rgba(17,20,19,.16)` 描边；只靠底色深浅区分，投影上一看就是两团白。
-
-**正文垂直居中，水平仍然靠左。** 每个镜头的 `.body` 都挂 `mid`（模板 `motion.html` 自带：`top:50%; transform:translateY(-50%)`），让**整块文字**的中线落在画面中线上（kicker 在上、结论在下，一起居中；不是让第一行居中、整块往下垂）；**不要**把版心改成水平居中（`align-items:center` / `text-align:center` / 左右各顶 0 的对称留白）——那是把大标题当封面用，实测观众会当成另一套版式。左边距仍是 128px，代码块、目录树、要点一律左对齐。
-
-**标题和正文必须同属一条 flex 流。** `kicker → 标题 → 正文档` 放在同一个 `.body` 里，间距交给 `gap`；**不要**用「`.body top` 放标题 + `.cols` 绝对定位 `top:300px` 放卡片」两套独立坐标系——标题一旦折行就压在卡片上。
-
-**不要加装饰横条。** 顶部或底部一条纯色 `band` 在投影上只会变成一条莫名其妙的色块，与内容无关。
-
-**一个镜头最多 1–2 行要点，不是八行。** 典型结构是「kicker + 一句标题 + 一到两行支撑」，加起来不超过 3 个文字元素（代码块、配图各算一个）。把讲稿每句话都搬上屏（实测干过一屏 10 行）在投影上就是一大坨字，观众一个字也不会读，审片直接打回。要点写成普通文本行，不要带边框的 `.tag`——一排小方块像加载失败的标签云。句子多就**拆镜头**：一个 20 秒的密集镜头拆成两个 10 秒镜头，每个只讲一件事，比往一屏里塞十条强。没上屏的句子照样有人声和字幕兜着。判据有两条，命中一条就拆：**文字元素超过 3 个**，或者**整块内容顶到画框**（抽帧看到标题被上沿切掉、或正文压到字幕带）。
-
-**动效只能写成 `--p` 的函数**（`p` = 该元素在本镜头内的进度 0→1），靠 `data-anim` 声明：
-
-| `data-anim` | 效果 |
-|---|---|
-| `zoom-in` / `zoom-out` | Ken Burns 推近 / 拉远（配 `data-dur` = 镜头时长，整段匀速）|
-| `pan-left` / `pan-right` / `tilt-up` | 横移 / 上摇 |
-| `rise` / `sink` / `fade` / `slide-left` | 入场：上浮 / 下沉 / 淡入 / 侧推 |
-| `wipe` / `wipe-up` | 遮罩揭示 |
-| `grow` | 线条横向生长（`transform-origin: left`）|
-| `count` | 数字滚动，配 `data-from` / `data-to` / `data-decimals` / `data-suffix` |
-
-每个动效元素都用 `data-cue="N"` 定位：N 是本镜头第几句话（从 1 数），工具把 `voice/timeline.json` 的真实开口时间注进页面，**配音与动效天然对齐**。`data-dur` 是入场时长（默认 0.9），微调用 `data-delay` 加偏移（秒）。
-
-**`data-cue` 要按「这句画面文字转述哪句台词」来钉，不是按「大概第几句」估。** 估出来的 cue 会让元素早出或晚出十几秒（实测差了 5–15 秒，用户一眼就看出来）。写完之后跑一遍核对，把该镜头的台词逐句打出来、每条元素标上「它对应第几句」再填：
-
-```bash
-python3 - <<'EOF'
-import json, re
-tl = {s['index']: s for s in json.load(open('voice/timeline.json'))['sentences']}
-shots = json.load(open('shots.json'))['shots']
-html = open('motion.html', encoding='utf-8').read()
-secs = re.findall(r'<section class="shot[^"]*">(.*?)</section>', html, re.S)
-for i, (sec, sh) in enumerate(zip(secs, shots), 1):
-    first = sh['from']
-    print(f'== 镜头 {i}  s{first}-{sh["to"]}')
-    for s in range(sh['from'], sh['to'] + 1):
-        print(f'   {s - first + 1:>2}. +{(tl[s]["start_ms"] - tl[first]["start_ms"]) / 1000:>5.1f}s {tl[s]["text"]}')
-    for m in re.finditer(r'data-cue="(\d+)"[^>]*>([^<]{0,40})', sec):
-        print(f'   cue {m.group(1):>2}  {m.group(2).strip()}')
-EOF
-```
-
-对不上号就改 cue：元素文字在讲第 7 句的事，就填 7；首元素永远是 1。
-
-**每个镜头的第一个动效元素必须落在 `data-cue="1"`。** 首元素挂到第 2、3 句，开头几秒就是一张空背景配人声，审片一定被打回——实测的头号返工源。
-
-**元素间隔以 8–15 秒为正常，判据是「有没有新信息」，不是「有没有新像素」。** 一镜只有 2–3 个元素，标题停十几秒是这套版式的常态，背景一直有 Ken Burns，不算静止图。**绝对不许为了缩短间隔把 `data-cue` 往前挪**——那是音画不同步的直接来源（实测一次挪了 4–5 秒，用户立刻看出来）。想更密只有两条路：给这一镜补一句**真的**在讲当前那句话的文字（且总元素不超过 3 个），或者把它拆成两个镜头——拆出来的新镜头要有自己的 kicker 和标题，机械对半切会得到一堆单句镜头和错配标题。
-
-**多个数字横向比较用条形图，条长与数值成正比。** 模板没有这个构件时自己加 `.bars`：
-
-```css
-.bars { display: flex; flex-direction: column; gap: 20px; }
-.bar { display: grid; grid-template-columns: 320px 1fr 200px; align-items: center; gap: 24px; }
-.bar .track { height: 32px; background: rgba(17,20,19,.09); border-radius: 4px; overflow: hidden; }
-.bar .fill { display: block; height: 100%; background: var(--ink); transform-origin: left center; }
-.bar.hot .fill { background: var(--signal); }
-```
-
-```html
-<div class="bar hot" data-anim="fade" data-cue="4" data-dur="0.3">
-  <span class="name">MIL 执行</span>
-  <div class="track"><i class="fill" data-anim="grow" data-cue="4" data-dur="1.2" style="width:18%"></i></div>
-  <span class="val">8.60×</span>
-</div>
-```
-
-`grow` 挂在 `.fill` 上，**`fade` 必须挂在整行 `.bar` 上并同 cue**：只 fade 里面的 fill 时，还没开口的几条会先露出空灰轨道，看着像加载失败的骨架屏。
-
-**数字必须带单位。** `count` 只滚数字，`8.60` 少了 `×`、`678` 少了 `毫秒`，观众看到的是裸数；用 `data-suffix`。
-
-**`count` 数字在开口前会先露出一个 `0`。** 给整个 `.metric` 容器补一条同 cue 的 `data-anim="fade"`，开口前整块透明；`.figure`（带 `box-shadow` 的卡片）同理要 fade 容器，不能只 fade 里面的 `<img>`，否则开口前一个空白阴影盒子悬在那儿。
-
-**正文版心要避开字幕带。** 底部字幕占 y≈940–1050（`Fontsize 80` + `MarginV 30`），`.body` 的 `bottom` 用模板默认的 `240px`；压到 128px 就会和字幕叠在一起。
-
-**不要用 `data-delay` 手写绝对秒数。** 那是凭感觉拍的，跟真实语速无关，也没法验证：镜头里第 7 句可能到 17 秒才开口，你拍个 9 秒就提前 7 秒弹出来。只有装饰件、背景运镜这类不绑台词的才用纯 `data-delay`。
-
-**绝对不写** `@keyframes`、`transition`、`requestAnimationFrame`、`Date.now()`、`Math.random()`：渲染器按帧 seek，读时钟的动画每帧画面都不一样，同一份输入渲两次得到两个视频。
-
-镜头之间不写 `data-fade`。两头淡到透明叠在一起，中间就是一段黑屏；过渡由渲染器的 `xfade` 交叉溶解处理。
-
-### 11.4 渲染
+### 11.5 渲染
 
 ```bash
 $HV motion <slug>
@@ -793,7 +706,7 @@ done
 $HV motion <slug> --only 3,5,7,11 --force
 ```
 
-### 11.5 烧字幕（两个成片都要烧）
+### 11.6 烧字幕（两个成片都要烧）
 
 动态版和静态版交付要求不同：`final.mp4` 保持无字幕给剪辑器（另出 `final-srt.mp4`），**`final-dyn.mp4` 直接就是烧好字幕的版本**（没有无字幕副本作为交付物，母版按下面放在 `.motion/`）。
 
@@ -864,10 +777,11 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 \
 - 截图后必须逐张看图确认高亮颜色与布局；有不合格的就改 `index.html` 重截，不许直接进 `script`。
 - 平台封面必做：`cover.html` + `covers/cover-16x9.png`、`cover-4x3.png`、`cover-3x4.png` 三张都要有，缺一张 `slides` 步就 `done` 不了；截完逐张看图确认居中。
 - 这是粗剪：允许句子偏长、允许停顿不完美，精修交给剪辑器。
-- 动效版正文**垂直居中**（`.body.mid`）、**水平左对齐**（左边距 128px）：不要给 `.body` 加水平居中，也不要用对称大留白把文字挤到正中一条。
+- 动效版画面底部 y>900 留给烧录字幕：**不画底部进度条**，正文与卡片都不进这条带。
+- 动效版的卡片底色一律 `var(--card)`：白底页面上纯白卡片等于没有卡片，必须能看出边界。
 - 动效版**一个镜头最多 3 个文字元素**（kicker + 标题 + 1–2 行要点；代码块、配图各算一个）。讲稿里次要的句子交给人声和字幕，不上屏；要点超过 2 行就拆镜头，不要往一屏里堆。
 - 动效版的 `data-cue` **只按台词内容钉，不许为了凑间隔提前**；元素间隔 8–15 秒属于正常，背景 Ken Burns 一直在动。
-- `motion` 是必做步，不是可选项：`state done <slug> motion` 要求 `shots.json`、`motion.html`、`final-dyn.mp4` 三样都在。每个镜头都要有图；**`images/` 的原文配图必须当插图卡片用掉（不许当背景、不许漏用），搜索图才当满屏背景、不做右半边竖条分栏**；插图卡片不许画边框、必须右侧垂直居中、按原图比例定高；没有插图的镜头（数字块、纯排版、收尾）也要配满屏背景图；标题与正文同属一条 flex 流；不加装饰横条；**一个镜头的 `.tag` 不超过 3 个**；**每个镜头的第一个元素必须落在 `data-cue="1"`**（不许出现只有人声、画面上没字的镜头）；`count` 数字藏在带同 cue 的 `fade` 容器后面，不许开口前先亮一个 `0`；正文版心避开底部字幕带。渲完必须逐镜头抽帧看图，发现问题用 `--only` 补渲。
+- `motion` 是必做步，不是可选项：`state done <slug> motion` 要求 `shots.json`、`motion.html`、`final-dyn.mp4` 三样都在。**动效版必须是 `template/motion-scene.html` 的构件动画：不许铺照片背景、不许把原文配图贴进画面、不许去搜素材图**（原文的图表和架构图改成 `score` / `split` / `stack` 重画，数字与勾叉逐格核对原图）；一个镜头不超过 3 个元素、第一个元素落在 `data-cue="1"`（不许出现只有人声、画面上没字的镜头）；卡片底色用 `var(--card)`；不画底部进度条，正文避开 y>900 的字幕带。渲完必须逐镜头抽帧看图，发现问题用 `--only <镜头> --force` 补渲。
 - 任何一步失败先看 `$HV state status`，不要从头重跑。
 
 ## 故障处理
@@ -891,18 +805,12 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 \
 | 数字读法念错（如 `20` 变 `二零`、`105` 变 `一百五`） | `check tts-text` 查不出来；回 §6 做二次检查，按数量/编号分类重写那几行，再重跑 `check tts-text` |
 | `asr` 卡在英文标识符句（`napi-rs`、`WASM`、`ts.Transformer` 相似度低） | ASR 英文转写缺陷，不是读错，**不要重合成、不要改中文音译**；`$HV asr <slug> --accept <句号>` 划掉即可（中文部分对得上就不管英文） |
 | `pages.json 不连续` | 重跑 `$HV pages <slug>`，别手改 from/to |
-| 动态画面里有一整段只有人声、画面上没字 | 该镜头的首个 `data-anim` 挂在了 cue≥2。把 kicker 或标题提到 `data-cue="1"`，然后 `--only <镜头号> --force` 补渲 |
-| 数字在开口前先显示成 `0` | `.metric` 容器补 `data-anim="fade"` + 同一 `data-cue`，把整块藏到开口；`.figure` 连容器一起 fade |
+| `score` 镜头的勾叉或总分对不上原文 | 重画评分表时逐格抄原文的 ✓ / △ / ✕ 与总分；抄错一个数，成片里就是个没人查得出来的假数据 |
+| 动效版一屏堆了 8–10 行字 | 违反「一镜最多 3 个元素」：次要句子留给人声和字幕，或按句拆镜头 |
+| 动效版有 5–10 秒画面完全不动 | 相邻元素的 cue 间隔太长；在中间那个 cue 补一个真在讲当前句的元素（总数不超 3），或把这个镜头拆成两个 |
 | 画面文字与语音差半句以上 | `data-cue` 是按"第几句"数出来的，先把该镜头每句台词列出来，逐元素标"它对应第几句"再填；不要凭感觉数 |
-| 条形图在开口前露出一排空灰轨道 | 只给 `.fill` 挂了 `grow`；整行 `.bar` 要补同 cue 的 `data-anim="fade"` |
-| 动效版标题被画框上沿切掉 / 正文压到字幕带 | 一镜塞太多：`.body.mid` 按整块居中，内容一高就往上顶。按句拆镜头，别靠减小字号硬塞 |
 | 动效版一屏堆了 8–10 行字 | 违反「一镜最多 3 个文字元素」：把讲稿的次要句子留给人声和字幕，或按句拆镜头，不要删原句只上屏一小半 |
-| 动效版文字看着偏低、挤在中线以下 | `.body.mid` 被写成了 `body.mid`（掉了一个点）：选择器失效，只剩 `.body` 的 `bottom:240px`/`top:50%` 裸定位，`translateY(-50%)` 根本不生效。改回 `.body.mid` 后整块才真正居中 |
-| 动效版文字贴着画面顶部/底部 | `.body` 漏了 `mid` 类；模板 motion.html 的 `.body.mid` 才是垂直居中，默认 `.body` 是 `bottom:240px` 贴底 |
-| 动效版文字被摆到画面正中一条（水平居中） | 误把 `.body` 改成 `align-items:center; text-align:center`；动效版只要垂直居中，水平左对齐 |
-| 动效版有 5–10 秒画面完全不动 | 该镜头相邻元素的 cue 间隔超过 4 秒；在中间那个 cue 补 `.tag` / `lede` / 一根条 |
 | 画面串上「回吊」「虫新」这类字 | 同音字替身从 `speech.tts.txt` 拷进了画面文字；改回本字，替身只留在配音稿里 |
-| 数字看着是裸数（`8.60`、`678`） | `count` 只滚数字；补 `data-suffix="×"` / `data-suffix=" 毫秒"` |
 | `state done speech` 报 `prerequisite steps not done: review-script` | 先 `state done review-script`；`speech.txt` / `pages` 可以先写，状态只能按顺序推 |
 | 5–8 字短句的音色分数反复不收敛 | 短句的音色指纹本身不稳（5 个字只够提一点点特征），5 个 take 后按实测分布调 `--min-timbre`（如 0.73）并写进报告，不要无限重做 |
 | 首次 `verify` 报 video 比 audio 长 / 短超过 0.5s | 多半是拿旧 `timeline.json` / 旧 `full.wav` 拼的，重跑一次 `$HV compose <slug>` 就能对齐；重跑仍差才去查时间轴 |
@@ -912,15 +820,18 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 \
 | `speech.txt 段落数与 script.md 不一致` | 按页重新分句，重跑 `$HV pages` |
 | `compose` 报 `page turn ... has only 400ms of silence` | `slides/pages.json` 与 `voice/timeline.json` 不同步（通常是先 `tts` 后重跑 `pages`）。重跑 `$HV pages` → `$HV tts`（不加 `--force`，只重拼接）→ `$HV compose`；别用 `--flip-gain` 压低音效糊过去 |
 | `ffmpeg 合成失败` | 看 stderr；多半是图片路径或 concat 列表 |
-| `motion.html has N .shot but the timeline defines M shots` | `shots.json` 的镜头数与 `motion.html` 的 `<section class="shot">` 数不一致，对齐后再跑 |
-| `page does not expose window.__hv` | `motion.html` 不是从 `$SKILL/template/motion.html` 复制的，或里面的 `<script>` 被删了；重拷模板 |
+| `motion.html has N .shot but the timeline defines M shots` | `shots.json` 的镜头数与 `motion.html` 里 `SCENES` 的条数不一致，对齐后再跑 |
+| `page does not expose window.__hv` | `motion.html` 不是从 `$SKILL/template/motion-scene.html` 复制的，或里面的 `<script>` 被删了；重拷模板 |
 | `shots not rendered yet: [3, 4]` | 上一次只成功了部分镜头；不带 `--only` 重跑（已渲的镜头会跳过）|
 | 改了 `motion.html` 跑 `--only N` 却 `rendered: 0` | `.motion/shot-N.mp4` 已存在时工具认为它是最新的，`--only` 必须配 `--force` 才会重渲 |
 | `tts --only 1,2` 报 `missing synthesis output: sent-0003.wav` | 局部合成的收尾阶段要找未合成句对不上号；全量不带 `--only` 直接跑，或先用 `--only` 只验 GPU 能起来 |
+| 动效版的节点全挤在左上角、下半屏一片空 | `flow` 的 `lane` 摆大了。换 `split`（一发多）或 `four`（并列动线），别硬调坐标 |
+| `four` 镜头的三个点最后叠成一个黑疙瘩 | `mode` 用了 `converge`。要表达快慢或落后改成 `race`，改完 `--only <镜头> --force` 补渲 |
+| `--only 8 --force` 补渲完，成片还是老的 | 单独补渲只更新 `.motion/shot-08.mp4`，还要不带 `--only` 再跑一次 `$HV motion <slug> --out …` 重新拼接（会打印 `rendered: 0`，正常），然后重烧字幕 |
 | `motion` 渲染很慢 | 正常：每帧约 50ms。`--only` 分段渲，或 `--fps 20` 换速度 |
 | `motion` 成片比音轨短 0.4s | `xfade` 的 offset 没把最后一段多渲染的尾巴算进去；检查 `motion.rs` 的 `tail` 是否对所有镜头（含末镜）都生效 |
-| 动态版里文字被配图挤坏（标题折成孤字、卡片裁切、正文挤成一列） | 版式问题，不是渲染问题。把正文的 `right:XX%` 删掉恢复满宽，标题与卡片放进同一个 `.body` flex 流，然后 `--only <镜头号> --force` 补渲 |
-| 同一份 `motion.html` 渲两次画面不一样 | 模板里混进了读时钟的动画（`@keyframes` / `transition` / `rAF` / `Date.now`），改回 `--p` 驱动 |
+| 动态版里出现照片、`.side-img`、`.figure`、`data-anim="zoom-in"` | 踩进了已废弃的 `template/motion.html`。删掉重来，用 `§11.3` 的 `motion-scene.html` 把那个镜头改写成构件 |
+| 同一份 `motion.html` 渲两次画面不一样 | 模板里混进了读时钟的动画（`@keyframes` / `transition` / `rAF` / `Date.now` / `Math.random`），改回只用 `t` 与 `cues` 计算 |
 | 烧字幕时 ffmpeg 前台卡住不动 | 不是转码慢：缺 `-nostdin` 时 ffmpeg 卡在等 stdin。加 `-nostdin` 并丢 `background_bash` 重跑；同样命令后台几十秒完成 |
 | 字幕里出现「冒号冒号」「点 rs」「下划线」这类口语读法 | `speech.txt` 混进了 TTS 读法（它是字幕源，应写符号原样）。按 §11.5 的「字幕改字不用重跑语音」流程重做，`voice/full.wav` 不动 |
 | 烧字幕字号/边距离谱（巨大或贴角） | SRT 直接进 `subtitles` 滤镜时按 384×288 默认 PlayRes 缩放，`force_style` 数值失真。走 `final.srt` → `final.ass` 转换，显式写 `PlayResX: 1920` / `PlayResY: 1080` |

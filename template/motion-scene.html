@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>动效版 · 场景模板</title>
+<!--
+  动效版（motion）模板：白底 + 墨黑 + 一个信号橙，所有动效只由 seek(t) 驱动。
+
+  用法：
+  1. 复制到 <slug>/motion.html，把 TL / SHOTS / SCENES 换成你这条片子的数据。
+     TL 抄 voice/timeline.json 的 start_ms；SHOTS 是句子区间；SCENES 一个镜头一条。
+  2. 写 <slug>/shots.json，与 SHOTS 完全一致，必须从 1 连续覆盖到末句。
+  3. $HV motion <slug> --out .motion/final-dyn-nosub.mp4
+  4. 生成 final.ass 后烧字幕到 final-dyn.mp4（SKILL.md §11.5）。
+
+  硬规则：
+  - 只用 t 与 cues 计算；禁止 @keyframes / transition / rAF / Date.now / Math.random。
+  - 底部 y>900 留给烧录字幕，不画底部进度条。
+  - 卡片底色一律 var(--card)，白底画布上必须能看出边界。
+  - 类名别用 .lane（flow 镜头的 SVG 占用了），本模板用 .lane2。
+-->
+<style>
+@font-face { font-family: "NS"; src: url("../fonts/NotoSansCJK-VF.otf.ttc") format("collection"); font-weight: 100 900; }
+@font-face { font-family: "NM"; src: url("../fonts/NotoSansMonoCJK-VF.otf.ttc") format("collection"); font-weight: 100 900; }
+:root{
+  --bg:#ffffff; --ink:#14171a; --dim:#8a938f; --line:rgba(20,23,26,.16);
+  --o:#f24b0a; --c:#0f8f86; --y:#a87400; --r:#d92c46;
+  --panel:#f6f3ec; --card:#f6f3ec; --body:#444d49; --soft:#6b7571;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg);
+  font-family:"NS",-apple-system,"PingFang SC",sans-serif;color:var(--ink);
+  -webkit-font-smoothing:antialiased}
+.stage{position:relative;width:1920px;height:1080px;overflow:hidden}
+.shot{position:absolute;inset:0;display:none;overflow:hidden}
+.shot.active{display:block}
+.dotgrid{position:absolute;inset:-80px;
+  background-image:radial-gradient(circle,rgba(20,23,26,.13) 1px,transparent 1px);
+  background-size:48px 48px;opacity:.5}
+.vig{position:absolute;inset:0;background:radial-gradient(125% 90% at 50% 40%,transparent 55%,rgba(20,23,26,.045) 100%)}
+.chapter{position:absolute;right:120px;top:78px;font-family:"NM",monospace;font-size:20px;
+  letter-spacing:.32em;color:var(--dim);text-transform:uppercase}
+.kick{font-family:"NM",monospace;font-size:22px;letter-spacing:.34em;color:var(--o);text-transform:uppercase}
+.h2{font-size:72px;font-weight:700;line-height:1.18;letter-spacing:-.02em}
+/* ---------- 场景通用 ---------- */
+.hl{color:var(--o)}
+.sc-head{position:absolute;left:132px;top:104px;max-width:1500px}
+.sc-head .kick{margin-bottom:18px}
+.sc-head .h2{font-size:72px;line-height:1.18}
+.sc-body{position:absolute;left:132px;right:132px;top:318px;height:470px}
+.sc-note{position:absolute;left:132px;top:840px;font-size:28px;color:var(--soft);opacity:0}
+
+/* cards */
+.cards{display:flex;gap:28px;align-items:stretch;justify-content:center;height:100%;padding-top:26px}
+.card{flex:1;max-width:430px;border:1px solid var(--line);background:var(--card);padding:34px 32px;position:relative}
+.card .ct{font-size:46px;font-weight:700;line-height:1.2}
+.card .cs{margin-top:12px;font-size:26px;color:var(--soft);line-height:1.5}
+.card .cbar{margin-top:auto;position:absolute;left:32px;right:32px;bottom:30px;height:10px;background:rgba(20,23,26,.06)}
+.card .cbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,rgba(242,75,10,.4),var(--o))}
+
+/* rows */
+.rows2{display:flex;flex-direction:column;justify-content:center;height:100%;gap:0}
+.r2{display:grid;grid-template-columns:420px 1fr;align-items:baseline;gap:40px;
+  padding:26px 0;border-top:1px solid var(--line)}
+.r2:last-child{border-bottom:none}
+.rk{font-family:"NM",monospace;font-size:30px;color:var(--o);letter-spacing:.02em}
+.rv{font-size:34px;color:var(--ink)}
+
+/* bars */
+.bars2{display:flex;flex-direction:column;justify-content:center;height:100%;gap:56px}
+.b2{display:grid;grid-template-columns:320px 1fr 260px;align-items:center;gap:36px}
+.bl{font-size:36px;font-weight:700;text-align:right;color:#2a3130}
+.bt{height:56px;background:rgba(20,23,26,.05);border:1px solid var(--line);position:relative;overflow:hidden}
+.bt i{display:block;height:100%;width:0;background:#c3cac7}
+.b2.hot .bt i{background:linear-gradient(90deg,rgba(242,75,10,.45),var(--o))}
+.bv{font-family:"NM",monospace;font-size:34px;color:var(--dim)}
+.b2.hot .bv{color:var(--o)}
+
+/* stack */
+.stack{position:relative;height:100%;display:flex;flex-direction:column;justify-content:center;gap:14px;
+  padding-left:120px}
+.layer{border:1px solid var(--line);background:var(--card);padding:22px 30px;font-size:32px;font-weight:600;
+  position:relative}
+.layer::before{content:"";position:absolute;left:-92px;top:50%;width:52px;height:1px;background:var(--line)}
+.vflow{position:absolute;left:80px;top:8%;bottom:8%;width:2px;
+  background:repeating-linear-gradient(180deg,rgba(15,143,134,.5) 0 8px,transparent 8px 18px)}
+
+/* flow */
+.flowzone{position:relative;height:100%}
+.fnode{position:absolute;top:0;border:1px solid var(--line);background:var(--card);padding:20px 26px;
+  font-family:"NM",monospace;font-size:26px;color:var(--ink)}
+.flane{position:absolute;left:130px;right:130px;height:2px;
+  background:repeating-linear-gradient(90deg,rgba(15,143,134,.45) 0 10px,transparent 10px 22px)}
+.ftok{position:absolute;left:0;top:0;font-family:"NM",monospace;font-size:24px;padding:8px 16px;
+  border:1px solid rgba(15,143,134,.4);color:var(--c);background:var(--card);border-radius:10px;opacity:0}
+
+/* split */
+.split{position:relative;height:100%}
+.srcn{position:absolute;left:40px;top:50%;transform:translateY(-50%);width:420px;border:1px solid var(--line);background:var(--card);padding:34px}
+.srcn .sn-t{font-size:38px;font-weight:700}
+.srcn .sn-s{margin-top:10px;font-family:"NM",monospace;font-size:22px;color:var(--soft)}
+.links{position:absolute;left:0;top:0;pointer-events:none}
+.outs{position:absolute;right:20px;top:50%;transform:translateY(-50%);width:720px;display:flex;flex-direction:column;gap:22px}
+.on{border:1px solid var(--line);background:var(--card);padding:20px 26px;font-size:28px;
+  font-family:"NM",monospace}
+
+/* timeline */
+.tl{position:relative;height:100%}
+.tl-axis{position:absolute;left:0;right:0;top:50%;height:2px;background:rgba(20,23,26,.22);
+  transform-origin:left center}
+.tl-axis::after{content:"";position:absolute;right:-2px;top:-4px;width:10px;height:10px;
+  border-radius:50%;background:var(--o)}
+.mark{position:absolute;top:50%;transform:translate(-50%,-50%)}
+.mark b{display:block;font-family:"NM",monospace;font-size:30px;color:var(--ink);
+  background:var(--card);border:1px solid var(--line);padding:14px 22px;white-space:nowrap;
+  transform:translate(-50%,-100%);margin-top:-26px}
+.mark::after{content:"";position:absolute;left:0;top:-26px;width:2px;height:26px;background:rgba(20,23,26,.2)}
+.mark::before{content:"";position:absolute;left:-5px;top:-31px;width:10px;height:10px;border-radius:50%;
+  background:var(--ink)}
+.mark.hot b{color:var(--o);border-color:rgba(242,75,10,.5)}
+.mark.hot::before{background:var(--o)}
+
+/* trace */
+.trace{display:flex;flex-direction:column;justify-content:center;height:100%;gap:18px}
+.trow2{position:relative;height:56px}
+.tn{position:absolute;left:0;top:14px;font-family:"NM",monospace;font-size:24px;color:var(--soft)}
+.tbar{position:absolute;top:14px;height:28px;background:linear-gradient(90deg,rgba(242,75,10,.35),var(--o));
+  width:0}
+
+/* form */
+.form{display:flex;flex-direction:column;justify-content:center;height:100%}
+.frow{display:grid;grid-template-columns:340px 480px 1fr;align-items:baseline;gap:30px;
+  padding:24px 0;border-top:1px solid var(--line);font-family:"NM",monospace}
+.frow:last-child{border-bottom:none}
+.fk{font-size:28px;color:var(--ink)}
+.fv{font-size:28px;color:var(--c)}
+.fr{font-size:24px;color:var(--dim)}
+.frow.hot .fk,.frow.hot .fr{color:var(--o)}
+
+
+/* ---------- 新构件 ---------- */
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:40px;height:100%;align-content:center}
+.tile3{border:1px solid var(--line);background:var(--card);padding:42px 40px;position:relative;min-height:340px;opacity:0}
+.tile3 svg{width:104px;height:104px;overflow:visible}
+.tile3 svg path,.tile3 svg circle,.tile3 svg line,.tile3 svg rect{
+  fill:none;stroke:var(--c);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.t3n{font-size:46px;font-weight:700;margin-top:34px}
+.t3s{font-size:26px;color:var(--soft);margin-top:12px;line-height:1.4}
+
+.four{display:flex;flex-direction:column;height:100%;justify-content:center}
+.lane2{display:grid;grid-template-columns:430px 1fr;align-items:center;gap:40px;
+  border-top:1px solid var(--line);padding:20px 0;opacity:0}
+.lane2:last-child{border-bottom:none}
+.lname{font-family:"NM",monospace;font-size:38px;font-weight:700}
+.lname span{display:block;font-family:"NS",sans-serif;font-size:24px;color:var(--soft);margin-top:8px;font-weight:400}
+.lstage{position:relative;height:132px}
+.ltrack{position:absolute;left:0;right:0;top:66px;height:2px;
+  background:repeating-linear-gradient(90deg,rgba(20,23,26,.18) 0 8px,transparent 8px 18px)}
+.dot{position:absolute;left:0;top:53px;width:26px;height:26px;border-radius:50%;background:var(--ink);opacity:0}
+.ljoin{position:absolute;left:520px;top:40px;width:64px;height:64px;border:2px solid var(--o);
+  border-radius:50%;opacity:0}
+.lstop{position:absolute;left:300px;top:16px;bottom:16px;width:2px;background:rgba(242,75,10,.55);opacity:0}
+.lbox{position:absolute;left:330px;top:86px;width:230px;height:44px;border:1px dashed rgba(20,23,26,.3);opacity:0}
+
+.gauges{display:grid;grid-template-columns:repeat(3,1fr);gap:80px;height:100%;align-items:end;padding:10px 40px 0}
+.gauge{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;opacity:0}
+.gval{font-family:"NM",monospace;font-size:72px;color:var(--o);margin-bottom:22px}
+.gbar{width:150px;height:300px;background:rgba(20,23,26,.05);display:flex;align-items:flex-end}
+.gbar i{display:block;width:100%;height:0;background:linear-gradient(180deg,var(--o),rgba(242,75,10,.3))}
+.glabel{font-size:36px;font-weight:700;margin-top:22px}
+
+.tl-fill{position:absolute;left:0;top:calc(50% - 1px);height:4px;width:0;
+  background:linear-gradient(90deg,rgba(242,75,10,.25),var(--o))}
+.tl-play{position:absolute;top:calc(50% - 120px);width:2px;height:240px;background:var(--o);opacity:0}
+.mark .ms{position:absolute;left:50%;top:34px;transform:translateX(-50%);white-space:nowrap;
+  font-size:26px;color:var(--soft);opacity:.9}
+.pulse{position:absolute;left:-5px;top:-31px;width:10px;height:10px;border-radius:50%;
+  border:2px solid rgba(242,75,10,.65);opacity:0}
+
+/* 放大正文构件 */
+.sc-body{top:300px;height:520px}
+.r2{padding:30px 0}
+.rk{font-size:34px}
+.rv{font-size:40px}
+.b2{grid-template-columns:340px 1fr 280px}
+.bl{font-size:40px}
+.bv{font-size:40px}
+.bt{height:64px}
+.card .ct{font-size:54px}
+.card .cs{font-size:30px}
+.fk,.fv{font-size:32px}
+.fr{font-size:26px}
+.layer{font-size:36px;padding:26px 32px}
+.on{font-size:32px;padding:24px 28px}
+.srcn .sn-t{font-size:44px}
+.sc-note{font-size:30px}
+
+/* big */
+.bigbox{height:100%;display:flex;flex-direction:column;justify-content:center}
+.bignum{font-family:"NM",monospace;font-size:260px;font-weight:700;line-height:.9;color:var(--o)}
+.bigsub{margin-top:24px;font-family:"NM",monospace;font-size:40px;color:var(--soft)}
+</style>
+</head>
+<body>
+<div class="stage"></div>
+<script>
+(() => {
+  const shots = [];
+  const cl = (v, a, b) => Math.min(b, Math.max(a, v));
+  const ease = (p) => 1 - Math.pow(1 - p, 3);
+  const pr = (t, s, d) => cl((t - s) / Math.max(d, 1e-6), 0, 1);
+  const ep = (t, s, d) => ease(pr(t, s, d));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const rnd = (n) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+
+const TL = [0, 2400, 5200, 7600];  // 每句开口的毫秒数，抄 voice/timeline.json 的 start_ms
+
+const SHOTS = [{ from: 1, to: 2 }, { from: 3, to: 4 }];
+
+const SCENES = [
+  { k: 'Example', t: '九宫格：图标逐笔描出来', ch: '01 / 示例', kind: 'grid3',
+    body: [
+      { t: '路由', s: 'routing', c: 1, icon: '<path d="M12 40 h18 a10 10 0 0 1 10 10 a10 10 0 0 0 10 10 h14"/><circle cx="12" cy="40" r="5"/>' },
+      { t: '队列', s: 'queues', c: 2, icon: '<rect x="6" y="20" width="18" height="20" rx="3"/><rect x="28" y="20" width="18" height="20" rx="3"/>' },
+      { t: '测试', s: 'testing', c: 3, icon: '<circle cx="36" cy="36" r="26"/><path d="M36 20 v18 l12 8"/>' },
+    ],
+    note: '说明只写一句，别把旁白搬上屏',
+  },
+  { k: 'Example', t: '一发多：连线生长 + 粒子流动', ch: '02 / 示例', kind: 'split',
+    body: {
+      src: { t: 'page', s: 'Inertia 页面', c: 1 },
+      outs: [{ t: 'deferred props', c: 1, st: 0.4 }, { t: 'live props', c: 2, st: 0.2 }, { t: 'SSR', c: 3, st: 0.4 }],
+      note2: '输出卡片右对齐，连线自动从源卡片右缘连出',
+    },
+  },
+];
+
+/* ---------- 生成 DOM ---------- */
+function buildScene(cfg, i) {
+  const sec = document.createElement('section');
+  sec.className = 'shot';
+  sec.id = `shot${i + 1}`;
+  let body = '';
+  if (cfg.kind === 'cards') {
+    body = `<div class="cards">` + cfg.body.map((c) => `
+      <div class="card" data-c="${c.c ?? 1}" data-st="${c.st ?? 0}" data-d=".6">
+        <div class="ct">${c.t}</div>${c.s ? `<div class="cs">${c.s}</div>` : ''}
+        ${c.bar != null ? `<div class="cbar"><i style="--w:${c.bar * 100}%"></i></div>` : ''}
+      </div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'grid3') {
+    body = `<div class="grid3">` + cfg.body.map((c) => `
+      <div class="tile3" data-c="${c.c ?? 1}" data-st="${c.st ?? 0}">
+        <svg viewBox="0 0 72 72">${c.icon}</svg>
+        <div class="t3n">${c.t}</div><div class="t3s">${c.s}</div>
+      </div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'four') {
+    body = `<div class="four">` + cfg.body.map((c) => `
+      <div class="lane2" data-c="${c.c ?? 1}" data-mode="${c.mode}">
+        <div class="lname">${c.t}<span>${c.s}</span></div>
+        <div class="lstage">
+          <div class="ltrack"></div>
+          <i class="dot d0"></i><i class="dot d1"></i><i class="dot d2"></i>
+          <div class="lstop"></div><div class="lbox"></div><div class="ljoin"></div>
+        </div>
+      </div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'gauges') {
+    body = `<div class="gauges">` + cfg.body.map((c) => `
+      <div class="gauge" data-c="${c.c ?? 1}" data-st="${c.st ?? 0}" data-v="${c.v}">
+        <div class="gval">${c.x}</div>
+        <div class="gbar"><i></i></div>
+        <div class="glabel">${c.t}</div>
+      </div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'rows') {
+    body = `<div class="rows2">` + cfg.body.map((r) => `
+      <div class="r2" data-c="${r.c ?? 1}" data-st="${r.st ?? 0}" data-d=".55">
+        <span class="rk">${r.k}</span><span class="rv">${r.v}</span></div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'bars') {
+    body = `<div class="bars2">` + cfg.body.map((b) => `
+      <div class="b2${b.hot ? ' hot' : ''}" data-c="${b.c ?? 1}" data-st="${b.st ?? 0}" data-v="${b.v}">
+        <span class="bl">${b.l}</span>
+        <div class="bt"><i></i></div>
+        <span class="bv">${b.x}</span></div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'stack') {
+    body = `<div class="stack">` + cfg.body.map((s) => `
+      <div class="layer" data-c="${s.c}" data-st="${s.st ?? 0}" data-d=".55">${s.t}</div>`).join('') +
+      `<div class="vflow"></div></div>`;
+  } else if (cfg.kind === 'flow') {
+    body = `<div class="flowzone">` +
+      cfg.body.nodes.map((n) => `<div class="fnode" data-c="1" style="left:${n.x}px">${n.t}</div>`).join('') +
+      `<div class="flane" style="top:${cfg.body.lane}px"></div>` +
+      cfg.body.tokens.map((k, idx) => `<div class="ftok" data-i="${idx}" data-c="${k.c}" data-st="${k.st ?? idx * 0.25}"${k.bad ? ' data-bad="1"' : ''}${k.divert ? ' data-divert="1"' : ''}${k.stall ? ' data-stall="1"' : ''}${k.drop ? ' data-drop="1"' : ''}>${k.x}</div>`).join('') +
+      `</div>`;
+  } else if (cfg.kind === 'split') {
+    const o = cfg.body.outs;
+    body = `<div class="split"><div class="srcn" data-c="${cfg.body.src.c}">
+        <div class="sn-t">${cfg.body.src.t}</div><div class="sn-s">${cfg.body.src.s}</div></div>
+      <svg class="links" width="1920" height="1080"></svg>
+      <div class="outs">` + o.map((x) => `
+        <div class="on" data-c="${x.c}" data-st="${x.st ?? 0}">${x.t}</div>`).join('') + `</div></div>`;
+  } else if (cfg.kind === 'timeline') {
+    body = `<div class="tl"><div class="tl-axis"></div><div class="tl-fill"></div><div class="tl-play"></div>` +
+      cfg.body.marks.map((m, k) => `
+        <div class="mark${m.hot ? ' hot' : ''}" data-c="${m.c}" data-st="${m.st ?? 0}" style="left:${8 + k * 22}%">
+          <b>${m.t}</b>${m.s ? `<span class="ms">${m.s}</span>` : ''}<div class="pulse"></div></div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'trace') {
+    body = `<div class="trace">` + cfg.body.map((r) => `
+      <div class="trow2" data-c="${r.c}" data-st="${r.st ?? 0}">
+        <span class="tn">${r.t}</span>
+        <div class="tbar" data-o="${r.o}" data-w="${r.w}"></div></div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'form') {
+    body = `<div class="form">` + cfg.body.map((f) => `
+      <div class="frow${f.hot ? ' hot' : ''}" data-c="${f.c}" data-st="${f.st ?? 0}">
+        <span class="fk">${f.k}</span><span class="fv">${f.v}</span><span class="fr">${f.r}</span></div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'big') {
+    body = `<div class="bigbox"><div class="bignum" data-c="${cfg.body.c}">${cfg.body.big}</div>
+      <div class="bigsub" data-c="${cfg.body.c2}">${cfg.body.sub}</div></div>`;
+  }
+  sec.innerHTML = `<div class="dotgrid"></div><div class="vig"></div>
+    <div class="sc-head"><div class="kick">${cfg.k}</div><div class="h2">${cfg.t}</div></div>
+    <div class="sc-body">${body}</div>
+    ${cfg.note ? `<div class="sc-note" data-c="${cfg.noteC ?? 9}">${cfg.note}</div>` : ''}
+    <div class="chapter">${cfg.ch}</div><div class="progress"></div>`;
+  return sec;
+}
+
+const stage = document.querySelector('.stage');
+const sceneShots = SCENES.map((cfg, i) => buildScene(cfg, i + 7));
+sceneShots.forEach((el) => stage.appendChild(el));
+shots.push(...sceneShots);
+
+/* ---------- 通用绘制 ---------- */
+function paintScene(t, cues, cfg, root) {
+  const at = (c, st = 0) => (cues[(c ?? 1) - 1] ?? 0) + st;
+
+  const tp = ep(t, 0.12, 0.6);
+  const head = root.querySelector('.sc-head');
+  head.style.opacity = tp;
+  head.style.transform = `translateY(${(1 - tp) * 22}px)`;
+
+  root.querySelectorAll('[data-c]').forEach((el) => {
+    if (el.classList.contains('ftok') || el.classList.contains('mark') ||
+        el.classList.contains('gauge') || el.classList.contains('lane') ||
+        el.classList.contains('tile3') || el.classList.contains('trow2') ||
+        el.classList.contains('lane2')) return;
+    const c = +el.dataset.c;
+    const st = +(el.dataset.st || 0);
+    const d = +(el.dataset.d || 0.6);
+    const p = ep(t, at(c, st), d);
+    el.style.opacity = p;
+    el.style.transform = `translateY(${(1 - p) * 18}px)`;
+  });
+
+  if (cfg.kind === 'bars') {
+    root.querySelectorAll('.b2').forEach((el) => {
+      const p = ep(t, at(+el.dataset.c, 0.25), 1.1);
+      el.querySelector('.bt i').style.width = `${(+el.dataset.v) * 100 * p}%`;
+    });
+  }
+
+  if (cfg.kind === 'cards') {
+    root.querySelectorAll('.cbar i').forEach((el) => {
+      const row = el.closest('.card');
+      const p = ep(t, at(+row.dataset.c, 0.45), 0.9);
+      el.style.width = `calc(${el.style.getPropertyValue('--w')} * ${p})`;
+    });
+  }
+
+  if (cfg.kind === 'grid3') {
+    root.querySelectorAll('.tile3').forEach((el) => {
+      const p = ep(t, at(+el.dataset.c, +el.dataset.st || 0), 0.7);
+      el.style.opacity = p;
+      el.style.transform = `translateY(${(1 - p) * 40}px) scale(${lerp(0.96, 1, p)})`;
+      const draw = pr(t, at(+el.dataset.c, (+el.dataset.st || 0) + 0.15), 0.8);
+      el.querySelectorAll('svg path,svg circle,svg line,svg rect').forEach((sh) => {
+        const len = sh.getTotalLength ? sh.getTotalLength() : 100;
+        sh.style.strokeDasharray = len;
+        sh.style.strokeDashoffset = -len * (1 - draw);
+      });
+    });
+  }
+
+  if (cfg.kind === 'gauges') {
+    root.querySelectorAll('.gauge').forEach((el) => {
+      const c = +el.dataset.c, st = +el.dataset.st || 0;
+      const p = ep(t, at(c, st), 0.9);
+      el.style.opacity = p;
+      const v = +el.dataset.v;
+      el.querySelector('.gbar i').style.height = `${v * 100 * ease(pr(t, at(c, st + 0.15), 1.1))}%`;
+      el.querySelector('.gval').style.opacity = pr(t, at(c, st + 0.2), 0.5);
+    });
+  }
+
+  if (cfg.kind === 'four') {
+    root.querySelectorAll('.lane2').forEach((el) => {
+      const c = +el.dataset.c;
+      const p = ep(t, at(c), 0.6);
+      el.style.opacity = p;
+      const mode = el.dataset.mode;
+      const dots = [...el.querySelectorAll('.dot')];
+      const box = el.querySelector('.lbox');
+      const stop = el.querySelector('.lstop');
+      const q = pr(t, at(c, 0.15), 1.6);
+      if (mode === 'converge') {
+        dots.forEach((d, k) => {
+          const off = (k - 1) * 52 * (1 - q);
+          d.style.transform = `translate(${520 * q}px, ${off}px)`;
+          d.style.opacity = q > 0.02 ? 1 : 0;
+        });
+        const jn = el.querySelector('.ljoin');
+        jn.style.opacity = pr(t, at(c, 1.2), 0.4) * (1 - pr(t, at(c, 2.2), 0.6));
+        jn.style.transform = `scale(${lerp(0.7, 1.15, pr(t, at(c, 1.2), 0.5))})`;
+      } else if (mode === 'race') {
+        const speeds = [1, 0.72, 0.55];
+        dots.forEach((d, k) => {
+          const x = 520 * cl(q * speeds[k] * 1.15, 0, 1);
+          d.style.transform = `translate(${x}px, 0)`;
+          d.style.opacity = q > 0.02 ? 1 : 0;
+          d.style.background = k === 0 && x > 500 ? 'var(--o)' : '';
+        });
+      } else if (mode === 'divert') {
+        const d0 = dots[0];
+        const x = 520 * cl(q * 1.1, 0, 1);
+        const down = cl((x - 220) / 300, 0, 1);
+        d0.style.transform = `translate(${x}px, ${down * 70}px)`;
+        d0.style.opacity = q > 0.02 ? 1 : 0;
+        dots.slice(1).forEach((d) => { d.style.opacity = 0; });
+        box.style.opacity = pr(t, at(c, 0.9), 0.5);
+      } else if (mode === 'after') {
+        const d0 = dots[0];
+        const x = 560 * cl(q * 1.1, 0, 1);
+        d0.style.transform = `translate(${x}px, 0)`;
+        d0.style.opacity = q > 0.02 ? 1 : 0;
+        d0.style.background = x > 300 ? 'var(--o)' : '';
+        dots[1].style.opacity = 0;
+        dots[2].style.transform = `translate(${cl((x - 300) * 0.9, 0, 520)}px, 26px)`;
+        dots[2].style.opacity = x > 300 ? cl((x - 300) / 120, 0, 1) : 0;
+        stop.style.opacity = pr(t, at(c, 0.1), 0.5);
+      }
+    });
+  }
+
+  if (cfg.kind === 'split') {
+    const svg = root.querySelector('.links');
+    const src = root.querySelector('.srcn');
+    const outs = [...root.querySelectorAll('.on')];
+    if (src && outs.length) {
+      const box = svg.getBoundingClientRect();
+      const sr = src.getBoundingClientRect();
+      const sx = sr.right - box.left;
+      const sy = sr.top - box.top + sr.height / 2;
+      const ds = outs.map((o) => {
+        const r = o.getBoundingClientRect();
+        const ex = r.left - box.left;
+        const ey = r.top - box.top + r.height / 2;
+        const mx = (sx + ex) / 2;
+        return `M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ey}, ${ex} ${ey}`;
+      });
+      if (svg.dataset.n !== String(ds.length)) {
+        svg.innerHTML = ds.map((d) => `<path class="lnk" d="${d}" fill="none" stroke="rgba(15,143,134,.35)" stroke-width="2"/><path class="run" d="${d}" fill="none" stroke="var(--o)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 26"/>`).join('');
+        svg.dataset.n = String(ds.length);
+      }
+      const links = svg.querySelectorAll('.lnk');
+      const runs = svg.querySelectorAll('.run');
+      outs.forEach((o, i) => {
+        const c = +(o.dataset.c || 1);
+        const pp = ep(t, at(c, 0.3), 0.7);
+        const L = links[i].getTotalLength();
+        links[i].style.strokeDasharray = L;
+        links[i].style.strokeDashoffset = -L * (1 - pp);
+        runs[i].style.opacity = pp > 0.9 ? 1 : 0;
+        if (pp > 0.9) runs[i].style.strokeDashoffset = -(t - at(c, 0.9)) * 180;
+      });
+    }
+  }
+
+  if (cfg.kind === 'timeline') {
+    const axis = root.querySelector('.tl-axis');
+    axis.style.transform = `scaleX(${ep(t, 0.3, 1.2)})`;
+    const play = root.querySelector('.tl-play');
+    const pw = pr(t, 0.4, cfg.dur - 0.4);
+    play.style.left = `${4 + pw * 92}%`;
+    play.style.opacity = pw > 0.01 ? 1 : 0;
+    root.querySelector('.tl-fill').style.width = `${pw * 92}%`;
+    root.querySelectorAll('.mark').forEach((el) => {
+      const p = ep(t, at(+el.dataset.c, +el.dataset.st || 0), 0.5);
+      el.style.opacity = p;
+      el.style.transform = `translate(-50%,-50%) scale(${lerp(0.8, 1, p)})`;
+      const pulse = el.querySelector('.pulse');
+      const ph = ((t - at(+el.dataset.c, +el.dataset.st || 0)) % 1.6) / 1.6;
+      pulse.style.transform = `scale(${0.6 + ph * 2.2})`;
+      pulse.style.opacity = p > 0.5 ? (1 - ph) * 0.5 : 0;
+    });
+  }
+
+  if (cfg.kind === 'trace') {
+    root.querySelectorAll('.trow2').forEach((el) => {
+      const bar = el.querySelector('.tbar');
+      const p = ep(t, at(+el.dataset.c, 0.15), 0.7);
+      const o = +bar.dataset.o, w = +bar.dataset.w;
+      bar.style.left = `${8 + o * 78}%`;
+      bar.style.width = `${w * 78 * p}%`;
+      el.style.opacity = ep(t, at(+el.dataset.c, 0), 0.4);
+    });
+  }
+
+  if (cfg.kind === 'flow') {
+    const lane = cfg.body.lane;
+    root.querySelectorAll('.ftok').forEach((el, idx) => {
+      const tk = cfg.body.tokens[idx];
+      const start = at(+el.dataset.c, +el.dataset.st || 0);
+      if (t < start) { el.style.opacity = 0; return; }
+      const age = t - start;
+      const baseY = lane - 26;
+      let x = 300 + age * 200;
+      let y = baseY;
+      let op = cl(age / 0.25, 0, 1);
+      if (tk.divert) {
+        const d = cl((x - 700) / 380, 0, 1);
+        x = 700 + d * 380;
+        y = baseY - d * 150;
+        op *= 1 - cl((d - 0.9) * 5, 0, 1);
+      }
+      if (tk.bad) {
+        const d = cl((x - 860) / 260, 0, 1);
+        x = 860 + d * 120;
+        y = baseY + d * 90;
+        op *= 1 - cl((d - 0.7) * 3, 0, 1);
+        el.style.color = '#d92c46';
+        el.style.borderColor = 'rgba(217,44,70,.55)';
+      }
+      if (tk.drop) {
+        const d = cl((x - 700) / 260, 0, 1);
+        y = baseY + d * 110;
+        op *= 1 - cl((d - 0.6) * 2.5, 0, 1);
+      }
+      if (tk.stall) {
+        const d = cl((x - 700) / 500, 0, 1);
+        x = 700 + d * 60;
+      }
+      if (x > 1560) op *= 1 - cl((x - 1560) / 220, 0, 1);
+      el.style.opacity = op;
+      el.style.transform = `translate(${x}px, ${y}px)`;
+    });
+  }
+}
+
+
+  const SCENE_PAINTERS = SCENES.map((cfg, i) => (t, cues) => paintScene(t, cues, cfg, sceneShots[i]));
+  const PAINTERS = SCENE_PAINTERS;
+
+  let active = -1, duration = 0, progress = 0, cues = [];
+
+  window.__hv = {
+    count: () => shots.length,
+    select(i, seconds, cueTimes) {
+      active = i; duration = seconds; cues = cueTimes ?? [];
+      shots.forEach((s, k) => s.classList.toggle('active', k === i));
+    },
+    seek(t) {
+      progress = t;
+      if (PAINTERS[active]) PAINTERS[active](t, cues);
+      return t;
+    },
+    seeked: (t) => progress === t,
+  };
+
+  // 调试：?shot=N&t=秒 定格一帧，方便用 chromium --screenshot 快速看版式
+  const QS = new URLSearchParams(location.search);
+  const CUES = SHOTS.map((s) => {
+    const base = TL[s.from - 1];
+    return TL.slice(s.from - 1, s.to).map((ms) => (ms - base) / 1000 + 0.2);
+  });
+  const DURS = SHOTS.map((s, i) => {
+    const end = i + 1 < SHOTS.length ? TL[SHOTS[i + 1].from - 1] - 200 : TL[TL.length - 1] + 2500;
+    return (end - (TL[s.from - 1] - 200)) / 1000;
+  });
+  if (QS.has('shot')) {
+    const i = cl(parseInt(QS.get('shot'), 10) - 1, 0, PAINTERS.length - 1);
+    window.__hv.select(i, DURS[i], CUES[i]);
+    window.__hv.seek(parseFloat(QS.get('t') ?? '1'));
+  } else if (!navigator.webdriver) {
+    let start = null;
+    const loop = (now) => {
+      start ??= now;
+      window.__hv.select(0, DURS[0] || 6, CUES[0] || []);
+      window.__hv.seek(((now - start) / 1000) % Math.max(DURS[0] || 6, 1));
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
+</html>
