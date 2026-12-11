@@ -66,6 +66,7 @@ serde = { version = "1.0", default-features = false, features = [
 ] }
 tokio = { version = "1.54", default-features = false, features = [
   "time",
+  "signal",
   "rt-multi-thread",
 ] }
 symphonia = { version = "0.6", default-features = false, features = [

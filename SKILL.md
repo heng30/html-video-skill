@@ -609,6 +609,16 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 -vf "subtitles=final.ass:fontsdir=f
 { "shots": [ { "from": 1, "to": 2 }, { "from": 3, "to": 3 } ] }
 ```
 
+可选字段 `transition` / `fade` 逐镜头换转场（写法同 `--transition` / `--fade`，不写就用命令行那份）：
+
+```json
+{ "shots": [ { "from": 1, "to": 2 },
+             { "from": 3, "to": 4, "transition": "wipeleft", "fade": 0.5 },
+             { "from": 5, "to": 6, "transition": "circleopen", "fade": 0.7 } ] }
+```
+
+`transition` 写在**目标镜头**那一条上，意思是「切进这个镜头」用什么。**改逐镜头转场或 `fade` 必须加 `--force` 重渲对应镜头**：转场时长决定每段多渲的尾巴长度，尾巴不对拼接处会掉帧。
+
 `from`/`to` 是 `speech.txt` 的句子序号，必须从 1 连续覆盖到末句，工具会校验。时长**不写**：由 `voice/timeline.json` 的句子时间反推，切镜头点 = 该镜头首句开口前 200ms，所以删掉了「手工填时长导致音画不同步」这个错误源。
 
 ### 11.2 画面：用构件画，不贴图
@@ -661,6 +671,17 @@ cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生�
 - **连线坐标用 `getBoundingClientRect()` 减 SVG 的 rect**，别用 `offsetLeft`：父级一定位就错位。
 - **一个镜头 1–3 个元素**，元素间隔 8–15 秒正常；旁白句子不上屏（字幕会重复一遍）。
 - **字体路径要改。** 模板里写的是 `url("../fonts/…")`，那是相对 `template/` 的；复制到 `<slug>/motion.html` 后必须改成 `url("fonts/…")`，否则静默回落系统字体、字号和折行全变。
+- **进场方式写在 `data-anim` 上**，同一镜头混用两三种，别整屏一起上浮：
+
+  | 组 | 值 | 观感 |
+  |---|---|---|
+  | 位移 | `up`（默认）`down` `left` `right` `drop` | 常规滑入，`drop` 带回弹 |
+  | 缩放 | `pop` `zoom` `stretch` `openx` | 弹入 / 从大收小 / 从左边拉宽 / 从中间张开 |
+  | 揭示 | `wipe` `wiperight` `wipeup` `wipedown` `iris` `type` | 擦揭示（文字首选）、圆形展开、打字机式逐字推出 |
+  | 三维 | `flip` `flipy` `swing` `skew` | 绕上边缘 / 左边缘翻入、摆动、斜切正位 |
+  | 聚焦 | `blur` | 模糊聚焦，图块与截图用 |
+
+  `data-loop` 让元素进场后继续动：`float`（浮动）、`drift`（横向漂移）、`sway`（小幅摇摆）、`pulse`（呼吸缩放）、`breathe`（明暗呼吸）。只给独处元素用，别满屏都动。
 - **`flow` 难摆，轻易别用。** 节点固定在 `top:0`、虚线道固定在 `lane` 那一行，`lane` 给大了下半屏就是一片空白，节点还会挤成一排靠左。要表达"流过去"优先用 `split`（一发多、连线生长 + 粒子）或 `four`（四条并列动线）。
 - **`four` 的 `converge` 模式收尾会叠成一坨。** 三个点最后收敛到同一点，画面上就是一个粗黑疙瘩。表达"快慢/落后"用 `race`，表达"中途改道"用 `divert`。
 - **`big` 的字数上限。** `bignum` 是 260px 等宽，中英混排时 CJK 与拉丁字母的字宽差很大（`写 Rust` 中间会裂开一条大缝）。`big` 只放 2–4 个汉字或一个数字，完整句子放 `t`（标题）。
@@ -675,14 +696,22 @@ cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生�
 ### 11.5 渲染
 
 ```bash
-$HV motion <slug>
+$HV motion <slug> --preview   # 先出静帧：每镜头 2 张 PNG 落 .motion/qa，几秒
+$HV motion <slug>             # 再跑全片
 ```
+
+**先 `--preview` 再全片。** `--preview` 只渲每镜头 25% / 70% 两个时刻的 PNG，不编码、不碰 `.motion/shot-NN.mp4`，几秒钟就能看出排版崩没崩；报告里点了名的镜头就是两张静帧完全一样（动效根本没动）。逐张看完 PNG 再开全量渲染，别用十几分钟的成片当第一份验收。
 
 逐镜头独立渲染：`seek(t) → 截图 → ffmpeg 编码单镜头 mp4`，编完即删帧序列，最后 `xfade` 交叉溶解拼接 + 挂 `voice/full.wav` 出 `final-dyn.mp4`。帧边界按累积毫秒算，不是每镜头各自取整，所以音画不会随镜头数漂移。
 
 **镜头之间必须用交叉溶解，不准让画面自己淡到黑。** 每段多渲 `--fade` 秒（默认 0.4）的尾巴当作叠化源，`xfade` 在这段尾巴上溶解，总长仍是各镜头原时长之和，音画不漂。模板里的 `data-fade` 在 `motion` 流程里不要写：镜头双端淡到透明叠在一起，中间就是一段黑屏。
 
 - `--fade 0` 关闭溶解，退回 `-c:v copy` 硬切拼接（最快，但镜头切换处会跳）。
+- `--mute` 出不带音轨的成片（画面照渲，`qa.audio_seconds` 变成 `null`，时长漂移那条检查自动跳过）：只排画面时用，别为了试版式先烧一遍 TTS。
+- `--transition <xfade 名>` 换转场，整片默认值，可在 `shots.json` 里逐镜头覆盖。白名单共 30 个：`fade` `fadeblack` `fadewhite` `fadegrays` `dissolve` `distance` `pixelize` `hblur` `radial` `wipeleft/right/up/down` `slideleft/right/up/down` `smoothleft/right/up/down` `circleopen` `circleclose` `circlecrop` `rectcrop` `horzopen` `vertopen` `squeezeh` `squeezev` `hlwind`。写错的名字会夹回默认值并给 warning。**只有转场名变了不用重渲镜头**（`--only` 缓存照旧有效），`fade` 秒数变了要 `--force`。
+- `fadeblack` / `fadewhite` 会真的经过纯黑 / 纯白，`qa` 里那条黑场检查会把这类转场自己造的黑场放过去，不会误报成「镜头没渲出画面」。
+- `--scale 2` 超采样：按 2 倍设备像素截图（CSS 布局仍是 1920×1080），lanczos 缩回 1920×1080 再编码。画质母版值得多花约一倍的截图时间；`qa.color` 里三个标签都是 `bt709` 才算写完色彩。
+- 渲染中会逐镜头报 `frames · ms/frame · eta`；Ctrl-C 不再直接杀进程，当下这一镜渲完就收手，已渲好的镜头下次直接复用。
 - `--only 3-5` 只重渲指定镜头，其余复用 `.motion/shot-NN.mp4`；`--force` 全部重渲。
 - `--keep-frames` 保留帧序列排错。
 - 耗时实测：每帧约 50ms，25fps 下**每分钟成片约 3–3.5 分钟渲染**（9 分钟成片、31 镜头全量渲一遍约 32 分钟；镜头越多 xfade 和 seek 开销越大）。渲染期间不占 GPU，可以同时干别的。

@@ -35,7 +35,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg);
 .shot{position:absolute;inset:0;display:none;overflow:hidden}
 .shot.active{display:block}
 .dotgrid{position:absolute;inset:-80px;
-  background-image:radial-gradient(circle,rgba(20,23,26,.13) 1px,transparent 1px);
+  background-image:radial-gradient(circle,rgba(20,23,26,.18) 1px,transparent 1px);
   background-size:48px 48px;opacity:.5}
 .vig{position:absolute;inset:0;background:radial-gradient(125% 90% at 50% 40%,transparent 55%,rgba(20,23,26,.045) 100%)}
 .chapter{position:absolute;right:120px;top:78px;font-family:"NM",monospace;font-size:20px;
@@ -199,6 +199,24 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg);
 .bigbox{height:100%;display:flex;flex-direction:column;justify-content:center}
 .bignum{font-family:"NM",monospace;font-size:260px;font-weight:700;line-height:.9;color:var(--o)}
 .bigsub{margin-top:24px;font-family:"NM",monospace;font-size:40px;color:var(--soft)}
+/* ---------- 动效精修：入场编舞 + 持续呼吸 ---------- */
+.kick-rule{height:3px;width:0;background:var(--o);margin-bottom:16px}
+.h2{clip-path:inset(0 100% 0 0)}
+.card .ct,.card .cs{opacity:0}
+.card .cbar i{position:relative}
+.card .cbar i::after{content:"";position:absolute;right:-7px;top:-4px;width:18px;height:18px;
+  border-radius:50%;background:var(--o);box-shadow:0 0 0 5px rgba(242,75,10,.13)}
+.layer::after{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--o);
+  transform:scaleY(var(--p,1));transform-origin:top}
+.mark b{transform:translate(-50%,-100%) scale(calc(.86 + var(--p,1) * .14))}
+.mark.hot b{box-shadow:0 12px 34px -14px rgba(242,75,10,.55)}
+.bignum{clip-path:inset(-12% 100% -12% 0)}
+/* 卡片当数字卡用：一个大值 + 两行说明，比"标题 + 大段空白"撑得住画面。 */
+.card .ct{font-size:86px;line-height:1;letter-spacing:-.02em}
+.card .cs{margin-top:18px;font-size:28px;line-height:1.45}
+.card .cs b{display:block;font-size:34px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.cards{align-items:center;height:100%;padding-top:0}
+.card{height:min(100%,404px);min-height:404px;display:flex;flex-direction:column}
 </style>
 </head>
 <body>
@@ -211,6 +229,15 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg);
   const pr = (t, s, d) => cl((t - s) / Math.max(d, 1e-6), 0, 1);
   const ep = (t, s, d) => ease(pr(t, s, d));
   const lerp = (a, b, p) => a + (b - a) * p;
+// 回弹：只给标题、卡片、大数字多用一点点过冲，过了就变成廉价弹窗。
+const back = (t, s, d) => { const p = pr(t, s, d); return 1 + 1.32 * Math.pow(p - 1, 3) + 1.32 * Math.pow(p - 1, 2); };
+// 数字滚动：把 --p 之外的「读数」交给这里，避免画面里出现一整块不会动的数字。
+const count = (el, p) => {
+  const to = parseFloat(el.dataset.to);
+  if (Number.isNaN(to)) return;
+  const dec = parseInt(el.dataset.decimals || '0', 10);
+  el.textContent = (to * p).toFixed(dec) + (el.dataset.suffix || '');
+};
   const rnd = (n) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
 
 const TL = [0, 2400, 5200, 7600];  // 每句开口的毫秒数，抄 voice/timeline.json 的 start_ms
@@ -236,6 +263,9 @@ const SCENES = [
 ];
 
 /* ---------- 生成 DOM ---------- */
+// 时间轴刻度按数量铺满整条轴，别把三个刻度都挤在左半边。
+const markLeft = (k, total) => (total < 2 ? 50 : 8 + k * (84 / (total - 1)));
+
 function buildScene(cfg, i) {
   const sec = document.createElement('section');
   sec.className = 'shot';
@@ -266,7 +296,7 @@ function buildScene(cfg, i) {
   } else if (cfg.kind === 'gauges') {
     body = `<div class="gauges">` + cfg.body.map((c) => `
       <div class="gauge" data-c="${c.c ?? 1}" data-st="${c.st ?? 0}" data-v="${c.v}">
-        <div class="gval">${c.x}</div>
+        <div class="gval"${c.to != null ? ` data-to="${c.to}"${c.dec != null ? ` data-decimals="${c.dec}"` : ""}` : ""}>${c.x}</div>
         <div class="gbar"><i></i></div>
         <div class="glabel">${c.t}</div>
       </div>`).join('') + `</div>`;
@@ -296,27 +326,27 @@ function buildScene(cfg, i) {
         <div class="sn-t">${cfg.body.src.t}</div><div class="sn-s">${cfg.body.src.s}</div></div>
       <svg class="links" width="1920" height="1080"></svg>
       <div class="outs">` + o.map((x) => `
-        <div class="on" data-c="${x.c}" data-st="${x.st ?? 0}">${x.t}</div>`).join('') + `</div></div>`;
+        <div class="on" data-c="${x.c}" data-st="${x.st ?? 0}"${x.anim ? ` data-anim="${x.anim}"` : ''}>${x.t}</div>`).join('') + `</div></div>`;
   } else if (cfg.kind === 'timeline') {
     body = `<div class="tl"><div class="tl-axis"></div><div class="tl-fill"></div><div class="tl-play"></div>` +
       cfg.body.marks.map((m, k) => `
-        <div class="mark${m.hot ? ' hot' : ''}" data-c="${m.c}" data-st="${m.st ?? 0}" style="left:${8 + k * 22}%">
+        <div class="mark${m.hot ? ' hot' : ''}" data-c="${m.c}" data-st="${m.st ?? 0}" style="left:${markLeft(k, cfg.body.marks.length)}%">
           <b>${m.t}</b>${m.s ? `<span class="ms">${m.s}</span>` : ''}<div class="pulse"></div></div>`).join('') + `</div>`;
   } else if (cfg.kind === 'trace') {
     body = `<div class="trace">` + cfg.body.map((r) => `
-      <div class="trow2" data-c="${r.c}" data-st="${r.st ?? 0}">
+      <div class="trow2" data-c="${r.c}" data-st="${r.st ?? 0}"${r.anim ? ` data-anim="${r.anim}"` : ''}>
         <span class="tn">${r.t}</span>
         <div class="tbar" data-o="${r.o}" data-w="${r.w}"></div></div>`).join('') + `</div>`;
   } else if (cfg.kind === 'form') {
     body = `<div class="form">` + cfg.body.map((f) => `
-      <div class="frow${f.hot ? ' hot' : ''}" data-c="${f.c}" data-st="${f.st ?? 0}">
+      <div class="frow${f.hot ? ' hot' : ''}" data-c="${f.c}" data-st="${f.st ?? 0}"${f.anim ? ` data-anim="${f.anim}"` : ''}${f.loop ? ` data-loop="${f.loop}"` : ''}>
         <span class="fk">${f.k}</span><span class="fv">${f.v}</span><span class="fr">${f.r}</span></div>`).join('') + `</div>`;
   } else if (cfg.kind === 'big') {
     body = `<div class="bigbox"><div class="bignum" data-c="${cfg.body.c}">${cfg.body.big}</div>
       <div class="bigsub" data-c="${cfg.body.c2}">${cfg.body.sub}</div></div>`;
   }
   sec.innerHTML = `<div class="dotgrid"></div><div class="vig"></div>
-    <div class="sc-head"><div class="kick">${cfg.k}</div><div class="h2">${cfg.t}</div></div>
+    <div class="sc-head"><div class="kick-rule"></div><div class="kick">${cfg.k}</div><div class="h2">${cfg.t}</div></div>
     <div class="sc-body">${body}</div>
     ${cfg.note ? `<div class="sc-note" data-c="${cfg.noteC ?? 9}">${cfg.note}</div>` : ''}
     <div class="chapter">${cfg.ch}</div><div class="progress"></div>`;
@@ -332,22 +362,71 @@ shots.push(...sceneShots);
 function paintScene(t, cues, cfg, root) {
   const at = (c, st = 0) => (cues[(c ?? 1) - 1] ?? 0) + st;
 
-  const tp = ep(t, 0.12, 0.6);
+  // 入场编舞：橙线先划出 → 标题从左揭开 → 正文再浮起，三拍错开才不像整体淡入。
+  const tp = ep(t, 0.08, 0.8);
   const head = root.querySelector('.sc-head');
-  head.style.opacity = tp;
-  head.style.transform = `translateY(${(1 - tp) * 22}px)`;
+  head.style.opacity = Math.min(1, tp * 2.6);
+  head.style.transform = `translateY(${(1 - tp) * 16}px)`;
+  const rule = root.querySelector('.kick-rule');
+  if (rule) rule.style.width = `${back(t, 0.06, 0.7) * 108}px`;
+  const h2 = root.querySelector('.h2');
+  if (h2) h2.style.clipPath = `inset(0 ${(1 - ep(t, 0.22, 0.8)) * 100}% 0 0)`;
+  // 持续动感只交给背景点阵：缩放 / 位移含文字的元素会每帧重新栅格化，
+  // 描边和字重跟着微抖，屏幕上看就是「文字在抖」。点阵是纯图形，漂移不抖动。
+  // 没有这一层，10 秒的镜头在元素都进场之后就是一张静止的图（qa 的 freeze 会成片地报）。
+  const grid = root.querySelector('.dotgrid');
+  if (grid) grid.style.transform = `translate(${((t * 52) % 48) - 24}px, ${((t * 31) % 48) - 24}px)`;
 
   root.querySelectorAll('[data-c]').forEach((el) => {
     if (el.classList.contains('ftok') || el.classList.contains('mark') ||
         el.classList.contains('gauge') || el.classList.contains('lane') ||
         el.classList.contains('tile3') || el.classList.contains('trow2') ||
-        el.classList.contains('lane2')) return;
+        el.classList.contains('lane2') || el.classList.contains('card') ||
+        el.classList.contains('layer')) return;
     const c = +el.dataset.c;
     const st = +(el.dataset.st || 0);
     const d = +(el.dataset.d || 0.6);
     const p = ep(t, at(c, st), d);
     el.style.opacity = p;
-    el.style.transform = `translateY(${(1 - p) * 18}px)`;
+    // data-anim 决定进场方式。位移类走 transform，揭示类走 clip-path，模糊类走 filter：
+    // 三组互相不打架，同一个镜头里混着用也不会互相覆盖。
+    const bp = back(t, at(c, st), d);
+    switch (el.dataset.anim || 'up') {
+      case 'up': el.style.transform = `translateY(${(1 - p) * 18}px)`; break;
+      case 'down': el.style.transform = `translateY(${(1 - p) * -22}px)`; break;
+      case 'left': el.style.transform = `translateX(${(1 - p) * -44}px)`; break;
+      case 'right': el.style.transform = `translateX(${(1 - p) * 44}px)`; break;
+      case 'pop': el.style.transform = `scale(${lerp(0.78, 1, bp)})`; break;
+      case 'zoom': el.style.transform = `scale(${lerp(1.16, 1, p)})`; break;
+      case 'drop': el.style.transform = `translateY(${(1 - bp) * -64}px)`; break;
+      case 'swing': el.style.transformOrigin = 'left top';
+        el.style.transform = `rotate(${(1 - bp) * -7}deg)`; break;
+      case 'skew': el.style.transform = `skewY(${(1 - p) * -9}deg) translateY(${(1 - p) * 22}px)`; break;
+      case 'stretch': el.style.transformOrigin = 'left center';
+        el.style.transform = `scaleX(${Math.max(p, 0.02)})`; break;
+      case 'openx': el.style.transformOrigin = 'center';
+        el.style.transform = `scaleX(${Math.max(p, 0.02)})`; break;
+      case 'flip': el.style.transformOrigin = 'center top';
+        el.style.transform = `perspective(1400px) rotateX(${(1 - bp) * -78}deg)`; break;
+      case 'flipy': el.style.transformOrigin = 'left center';
+        el.style.transform = `perspective(1400px) rotateY(${(1 - bp) * 72}deg)`; break;
+      case 'wipe': el.style.clipPath = `inset(0 ${(1 - p) * 100}% 0 0)`; break;
+      case 'wiperight': el.style.clipPath = `inset(0 0 0 ${(1 - p) * 100}%)`; break;
+      case 'wipeup': el.style.clipPath = `inset(${(1 - p) * 100}% 0 0 0)`; break;
+      case 'wipedown': el.style.clipPath = `inset(0 0 ${(1 - p) * 100}% 0)`; break;
+      case 'iris': el.style.clipPath = `circle(${p * 78}% at 50% 50%)`; break;
+      case 'type': el.style.clipPath = `inset(0 ${(1 - p) * 100}% 0 0)`;
+        el.style.letterSpacing = `${(1 - p) * 0.06}em`; break;
+      case 'blur': el.style.filter = `blur(${(1 - p) * 16}px)`; break;
+      default: el.style.transform = `translateY(${(1 - p) * 18}px)`;
+    }
+    // data-loop：进场之后继续动的元素，让镜头后半段也不是一张静帧。
+    const loop = el.dataset.loop;
+    if (loop === 'float') el.style.transform += ` translateY(${Math.sin((t + st) * 1.1) * 7}px)`;
+    if (loop === 'drift') el.style.transform += ` translateX(${Math.sin((t + st) * 0.7) * 9}px)`;
+    if (loop === 'sway') el.style.transform += ` rotate(${Math.sin((t + st) * 0.9) * 1.2}deg)`;
+    if (loop === 'pulse') el.style.transform += ` scale(${1 + Math.sin((t + st) * 2.2) * 0.03})`;
+    if (loop === 'breathe') el.style.opacity = p * (0.78 + 0.22 * Math.sin((t + st) * 1.6));
   });
 
   if (cfg.kind === 'bars') {
@@ -358,11 +437,52 @@ function paintScene(t, cues, cfg, root) {
   }
 
   if (cfg.kind === 'cards') {
-    root.querySelectorAll('.cbar i').forEach((el) => {
-      const row = el.closest('.card');
-      const p = ep(t, at(+row.dataset.c, 0.45), 0.9);
-      el.style.width = `calc(${el.style.getPropertyValue('--w')} * ${p})`;
+    root.querySelectorAll('.card').forEach((el) => {
+      const c = +el.dataset.c, st = +(el.dataset.st || 0);
+      const lift = back(t, at(c, st), 0.75);
+      el.style.opacity = Math.min(1, ep(t, at(c, st), 0.5) * 1.6);
+      el.style.transform = `translateY(${(1 - lift) * 30}px) scale(${lerp(0.975, 1, lift)})`;
+      const head = el.querySelector('.ct');
+      if (head) {
+        const p = ep(t, at(c, st + 0.16), 0.6);
+        head.style.opacity = p;
+        head.style.transform = `translateY(${(1 - p) * 16}px)`;
+      }
+      const sub = el.querySelector('.cs');
+      if (sub) {
+        const p = ep(t, at(c, st + 0.3), 0.6);
+        sub.style.opacity = p;
+        sub.style.transform = `translateY(${(1 - p) * 16}px)`;
+      }
+      const bar = el.querySelector('.cbar i');
+      if (bar) {
+        const p = back(t, at(c, st + 0.42), 1.1);
+        bar.style.width = `calc(${bar.style.getPropertyValue('--w')} * ${cl(p, 0, 1)})`;
+      }
     });
+  }
+
+  if (cfg.kind === 'stack') {
+    root.querySelectorAll('.layer').forEach((el) => {
+      const c = +el.dataset.c, st = +(el.dataset.st || 0);
+      const p = back(t, at(c, st), 0.7);
+      el.style.opacity = Math.min(1, p * 1.5 + 0.04);
+      el.style.setProperty('--p', cl(p, 0, 1));
+      el.style.transform = `translateX(${(1 - p) * -26}px)`;
+    });
+  }
+
+  if (cfg.kind === 'big') {
+    const num = root.querySelector('.bignum');
+    if (num) {
+      const p = ep(t, at(+num.dataset.c || 1, 0), 0.9);
+      num.style.clipPath = `inset(-12% ${(1 - p) * 100}% -12% 0)`;
+      if (num.dataset.to) {
+        const to = parseFloat(num.dataset.to);
+        const dec = parseInt(num.dataset.decimals || '0', 10);
+        num.textContent = (to * ep(t, at(+num.dataset.c || 1, 0.1), 1.1)).toFixed(dec) + (num.dataset.suffix || '');
+      }
+    }
   }
 
   if (cfg.kind === 'grid3') {
@@ -386,7 +506,9 @@ function paintScene(t, cues, cfg, root) {
       el.style.opacity = p;
       const v = +el.dataset.v;
       el.querySelector('.gbar i').style.height = `${v * 100 * ease(pr(t, at(c, st + 0.15), 1.1))}%`;
-      el.querySelector('.gval').style.opacity = pr(t, at(c, st + 0.2), 0.5);
+      const val = el.querySelector('.gval');
+      val.style.opacity = pr(t, at(c, st + 0.2), 0.5);
+      count(val, ep(t, at(c, st + 0.2), 1.2));
     });
   }
 
@@ -411,11 +533,13 @@ function paintScene(t, cues, cfg, root) {
         jn.style.transform = `scale(${lerp(0.7, 1.15, pr(t, at(c, 1.2), 0.5))})`;
       } else if (mode === 'race') {
         const speeds = [1, 0.72, 0.55];
+        // 赛道是整条 .ltrack，跑满才有"谁先到"的意思；520 是另外三个模式的固定锚点。
+        const W = Math.max(240, el.querySelector('.ltrack').getBoundingClientRect().width - 26);
         dots.forEach((d, k) => {
-          const x = 520 * cl(q * speeds[k] * 1.15, 0, 1);
+          const x = W * cl(q * speeds[k] * 1.15, 0, 1);
           d.style.transform = `translate(${x}px, 0)`;
           d.style.opacity = q > 0.02 ? 1 : 0;
-          d.style.background = k === 0 && x > 500 ? 'var(--o)' : '';
+          d.style.background = k === 0 && x > W - 40 ? 'var(--o)' : '';
         });
       } else if (mode === 'divert') {
         const d0 = dots[0];
@@ -477,7 +601,8 @@ function paintScene(t, cues, cfg, root) {
     const axis = root.querySelector('.tl-axis');
     axis.style.transform = `scaleX(${ep(t, 0.3, 1.2)})`;
     const play = root.querySelector('.tl-play');
-    const pw = pr(t, 0.4, cfg.dur - 0.4);
+    // 镜头时长由 select() 注入；cfg.dur 只是可选的覆盖值，不写就用真实时长。
+    const pw = pr(t, 0.4, (cfg.dur || duration || 6) - 0.4);
     play.style.left = `${4 + pw * 92}%`;
     play.style.opacity = pw > 0.01 ? 1 : 0;
     root.querySelector('.tl-fill').style.width = `${pw * 92}%`;
@@ -485,6 +610,13 @@ function paintScene(t, cues, cfg, root) {
       const p = ep(t, at(+el.dataset.c, +el.dataset.st || 0), 0.5);
       el.style.opacity = p;
       el.style.transform = `translate(-50%,-50%) scale(${lerp(0.8, 1, p)})`;
+      el.style.setProperty('--p', p);
+      const sub2 = el.querySelector('.ms');
+      if (sub2) {
+        const sp = ep(t, at(+el.dataset.c, (+el.dataset.st || 0) + 0.18), 0.6);
+        sub2.style.opacity = sp * 0.9;
+        sub2.style.transform = `translateX(-50%) translateY(${(1 - sp) * 10}px)`;
+      }
       const pulse = el.querySelector('.pulse');
       const ph = ((t - at(+el.dataset.c, +el.dataset.st || 0)) % 1.6) / 1.6;
       pulse.style.transform = `scale(${0.6 + ph * 2.2})`;
