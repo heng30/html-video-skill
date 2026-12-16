@@ -17,6 +17,7 @@
   - 只用 t 与 cues 计算；禁止 @keyframes / transition / rAF / Date.now / Math.random。
   - 底部 y>900 留给烧录字幕，不画底部进度条。
   - 卡片底色一律 var(--card)，白底画布上必须能看出边界。
+  - 原文自带的图表 / 时序图 / 架构图用 kind:'figure' 原样放进镜头（配图是证据）；照片背景与搜来的素材图仍然禁止。
   - 类名别用 .lane（flow 镜头的 SVG 占用了），本模板用 .lane2。
 -->
 <style>
@@ -217,6 +218,14 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--bg);
 .card .cs b{display:block;font-size:34px;font-weight:700;color:var(--ink);margin-bottom:8px}
 .cards{align-items:center;height:100%;padding-top:0}
 .card{height:min(100%,404px);min-height:404px;display:flex;flex-direction:column}
+
+/* figure：原文自带的图表 / 时序图 / 架构图原样放进镜头（配图是证据，不当背景、不搜素材图） */
+.figwrap{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.figbox{position:relative;display:flex;justify-content:center;align-items:center;max-height:470px}
+.figbox img{display:block;max-width:1656px;max-height:470px}
+.figcap{font-family:"NM",monospace;font-size:22px;letter-spacing:.04em;color:var(--soft);text-align:center}
+.figmark{position:absolute;border:3px solid var(--o);border-radius:8px;box-shadow:0 0 0 7px rgba(242,75,10,.14)}
+.fignote{position:absolute;left:0;right:0;top:556px;text-align:center;font-family:"NM",monospace;font-size:28px;color:var(--ink);opacity:0}
 </style>
 </head>
 <body>
@@ -341,6 +350,12 @@ function buildScene(cfg, i) {
     body = `<div class="form">` + cfg.body.map((f) => `
       <div class="frow${f.hot ? ' hot' : ''}" data-c="${f.c}" data-st="${f.st ?? 0}"${f.anim ? ` data-anim="${f.anim}"` : ''}${f.loop ? ` data-loop="${f.loop}"` : ''}>
         <span class="fk">${f.k}</span><span class="fv">${f.v}</span><span class="fr">${f.r}</span></div>`).join('') + `</div>`;
+  } else if (cfg.kind === 'figure') {
+    const b = cfg.body;
+    body = `<div class="figwrap"><div class="figbox" data-c="${b.c ?? 1}" data-anim="${b.anim || 'wipe'}">
+        <img src="${b.src}" alt="">
+        ${(b.marks || []).map((m) => `<i class="figmark" data-c="${m.c}" style="left:${m.x * 100}%;top:${m.y * 100}%;width:${m.w * 100}%;height:${m.h * 100}%"></i>`).join('')}
+      </div>${b.cap ? `<div class="figcap" data-c="${b.capC ?? (b.c ?? 1)}">${b.cap}</div>` : ''}</div>${b.note ? `<div class="fignote" data-c="${b.noteC ?? 2}">${b.note}</div>` : ''}`;
   } else if (cfg.kind === 'big') {
     body = `<div class="bigbox"><div class="bignum" data-c="${cfg.body.c}">${cfg.body.big}</div>
       <div class="bigsub" data-c="${cfg.body.c2}">${cfg.body.sub}</div></div>`;
