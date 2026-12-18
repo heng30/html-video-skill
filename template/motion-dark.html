@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>动效版 · 暗色动效模板</title>
+<!--
+  动效版（motion）模板：深色舞台 + 橙/青/黄高亮 + 图形/图像动画，全部动效由 seek(t) 驱动。
+  用法：
+  1. 复制到 <slug>/motion.html，把 TL / SHOTS / SCENES 换成这条片子的数据。
+     TL 抄 voice/timeline.json 的每句 start_ms；SHOTS 是句子区间（与 shots.json 一致）。
+     SCENES 每个镜头一条：{ html: 画面结构, paint(root, t, cues, dur) 逐帧动效 }。
+  2. 字体目录 <slug>/fonts 已复制（fonts/NotoSansCJK-VF.otf.ttc → 改成 url("fonts/…")）。
+  3. $HV motion <slug> --out .motion/final-dyn-nosub.mp4
+  4. 烧 final.ass 字幕到 final-dyn.mp4（SKILL.md §11.6）。
+
+  硬规则：
+  - 只用 t / cues / dur 计算；禁止 @keyframes / transition / rAF / Date.now / Math.random。
+  - 深色画布 + 橙 #ff5a1f / 青 #49c6ff / 黄 #ffd166；不要白底。
+  - 开场不要橙色上下扫描线；背景不要斜向橙蓝光带。
+  - 底部 y>900 留给烧录字幕，不画底部进度条；正文、卡片和图表不进入这条带。
+  - 原文自带图表/时序图/架构图要原样以图片卡片进画面（一镜一图），关键处可叠橙框。
+  - 照片只做有边框的图片卡（如历史照片、截图），不铺满屏当背景；网页/项目图标可联网下载到 assets/。
+  - 一个镜头 2–4 个视觉元素，禁止整屏只有文字；关键元素之间用 cues 控制先后。
+  - 画面文字不出现同音字替身（回吊/虫新），同音字只活在 speech.tts.txt。
+-->
+<style>
+@font-face { font-family: "Noto Sans CJK SC"; src: url("fonts/NotoSansCJK-VF.otf.ttc") format("collection"); font-weight: 100 900; }
+@font-face { font-family: "Noto Sans Mono CJK SC"; src: url("fonts/NotoSansMonoCJK-VF.otf.ttc") format("collection"); font-weight: 100 900; }
+:root{
+  --bg:#070a10; --ink:#f2efe6; --dim:#8b95a7; --line:rgba(255,255,255,.14);
+  --orange:#ff5a1f; --orange2:#ffb067; --cyan:#49c6ff; --yellow:#ffd166; --blue:#6fa8ff;
+  --panel:rgba(16,22,33,.86); --card:rgba(20,28,42,.92);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#05070c;
+  font-family:"Noto Sans CJK SC",sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;
+  background:
+    radial-gradient(1100px 800px at 14% 18%, rgba(255,90,31,.16), transparent 62%),
+    radial-gradient(1000px 780px at 86% 82%, rgba(73,198,255,.12), transparent 64%),
+    radial-gradient(800px 600px at 60% 40%, rgba(176,140,255,.07), transparent 70%),
+    var(--bg);
+}
+#grid{position:absolute;inset:-80px;
+  background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);
+  background-size:96px 96px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 50%,#000 30%,transparent 88%);
+  mask-image:radial-gradient(ellipse at 50% 50%,#000 30%,transparent 88%);}
+#bgfx{position:absolute;inset:0;z-index:1}
+#scan{position:absolute;inset:0;z-index:6;pointer-events:none;opacity:.5;
+  background:repeating-linear-gradient(to bottom,rgba(255,255,255,.025) 0 1px,transparent 1px 4px);
+  mix-blend-mode:overlay}
+#vignette{position:absolute;inset:0;z-index:7;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%,transparent 45%,rgba(0,0,0,.6) 100%)}
+.shot{position:absolute;inset:0;z-index:2;display:none}
+.shot.active{display:block}
+.kick{font:600 21px/1 "Noto Sans Mono CJK SC",monospace;letter-spacing:.24em;text-transform:uppercase;color:var(--orange)}
+.kick .dim{color:var(--dim)}
+.h2{margin-top:14px;font-size:74px;line-height:1.08;font-weight:800;letter-spacing:-.02em}
+.h2 .hl{color:var(--orange)}
+.head{position:absolute;left:100px;top:140px;max-width:1700px}
+.note{position:absolute;left:100px;bottom:118px;font:500 22px/1.4 "Noto Sans CJK SC",sans-serif;color:var(--dim)}
+.card{position:absolute;border-radius:18px;overflow:hidden;background:var(--card);
+  border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.65)}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .tag{position:absolute;left:18px;top:16px;font:600 17px/1 "Noto Sans Mono CJK SC",monospace;letter-spacing:.1em;
+  color:#fff;background:rgba(255,90,31,.92);padding:9px 13px;border-radius:8px}
+.card .cap{position:absolute;left:20px;right:20px;bottom:16px;display:flex;align-items:baseline;gap:12px}
+.card .cap b{font:900 44px/1 "Noto Sans CJK SC",sans-serif;color:var(--orange2)}
+.card .cap span{font-size:24px;font-weight:700;color:#fff}
+.chip{display:inline-flex;align-items:center;gap:10px;font:600 20px/1 "Noto Sans Mono CJK SC",monospace;letter-spacing:.1em;
+  color:#e9e5da;padding:13px 20px;border:1px solid rgba(255,255,255,.2);border-radius:999px;background:rgba(10,14,22,.65)}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--orange);display:inline-block}
+.chip.cyan i{background:var(--cyan)} .chip.yellow i{background:var(--yellow)}
+.window{position:absolute;border-radius:18px;overflow:hidden;background:#0c1119;border:1px solid rgba(255,255,255,.22);box-shadow:0 40px 90px rgba(0,0,0,.7)}
+.winbar{height:46px;background:#121a26;display:flex;align-items:center;gap:9px;padding:0 18px;border-bottom:1px solid rgba(255,255,255,.1)}
+.winbar i{width:11px;height:11px;border-radius:50%;background:#ff5f56;display:block}
+.winbar i:nth-child(2){background:#ffbd2e}.winbar i:nth-child(3){background:#27c93f}
+.winbar span{margin-left:14px;font:500 15px/1 "Noto Sans Mono CJK SC",monospace;color:#8b95a7;letter-spacing:.06em}
+.chartclip{position:absolute;left:0;right:0;top:46px;bottom:0;overflow:hidden;background:#fff}
+.chartclip img{width:100%;height:100%;object-fit:cover;display:block}
+.codecard{position:absolute;left:100px;top:330px;width:960px;height:560px}
+.codecard pre{margin:0;padding:24px 26px;font:500 24px/1.44 "Noto Sans Mono CJK SC",monospace;color:#d6dbe6;white-space:pre;overflow:hidden}
+.codecard .code-line{display:block;opacity:0}
+.codecard .kw{color:#ff8a5c}.codecard .fn{color:#8ecbff}.codecard .st{color:#9ee493}.codecard .mac{color:#ffd166}
+.tl-list{position:absolute;left:900px;top:210px;right:100px}
+.tl-row{position:relative;display:flex;align-items:center;gap:24px;height:88px;border-top:1px solid var(--line)}
+.tl-row .nd{width:18px;height:18px;border-radius:50%;background:#0b0f16;border:4px solid var(--orange);box-shadow:0 0 18px rgba(255,90,31,.75)}
+.tl-row .yr{width:96px;font:800 34px/1 "Noto Sans Mono CJK SC",monospace;color:#fff}
+.tl-row .job{font:700 29px/1.15 "Noto Sans CJK SC",sans-serif}
+.tl-row .job small{display:block;font:500 19px/1.2 "Noto Sans CJK SC",sans-serif;color:var(--dim);margin-top:5px}
+.bar-row{display:flex;align-items:center;gap:20px;height:70px}
+.bar-row .name{width:110px;text-align:right;font:700 26px/1 "Noto Sans Mono CJK SC",monospace;color:#cfd6e3}
+.bar-row .track{flex:1;height:34px;background:rgba(255,255,255,.08);border-radius:8px;overflow:hidden}
+.bar-row .fill{height:100%;width:0;border-radius:8px;background:#394556}
+.bar-row.hot .fill{background:linear-gradient(90deg,#ff5a1f,#ffb067);box-shadow:0 0 25px rgba(255,90,31,.5)}
+.bar-row .val{width:90px;font:800 30px/1 "Noto Sans Mono CJK SC",monospace;color:var(--dim)}
+.bar-row.hot .val{color:var(--orange2)}
+.gridcards{position:absolute;left:100px;right:100px;top:310px;display:grid;grid-template-columns:repeat(5,1fr);gap:22px}
+.gridcards .gcard{position:relative;height:470px;border-radius:20px;background:var(--card);border:1px solid var(--line);padding:24px;overflow:hidden}
+.gridcards .gcard img.icon{width:96px;height:96px;object-fit:contain;display:block;margin-bottom:12px}
+.gridcards .gcard h3{font-size:34px;font-weight:800;line-height:1.1}
+.gridcards .gcard p{margin-top:10px;font-size:19px;line-height:1.35;color:#b8c1d1}
+.gridcards .gcard b.metric{display:block;margin-top:14px;font:800 28px/1 "Noto Sans Mono CJK SC",monospace;color:var(--orange2)}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="grid"></div>
+  <canvas id="bgfx" width="1920" height="1080"></canvas>
+  <div id="shots"></div>
+  <div id="scan"></div>
+  <div id="vignette"></div>
+</div>
+<script>
+/* ======================= 数据：替换成当前片子 ======================= */
+// 每句 start_ms，抄 voice/timeline.json；示例为 0 起
+const TL = [0, 2400, 5200, 7600];
+// 与 shots.json 一致：句子区间从 1 连续覆盖到末句
+const SHOTS = [{ from: 1, to: 2 }, { from: 3, to: 4 }];
+// 每个镜头：html 是静态结构（用上面的样式类）；paint(root, t, cues, dur) 负责逐帧动效。
+// t 是本镜头内秒数；cues 是本镜头每句开口相对秒数（工具把你填的 data-cue 换成了真实时间）；
+// 下面用第 k 句开口 c(k) 控制元素出场，绝对不要写死秒数。
+const SCENES = [
+  {
+    html: `
+      <div class="head">
+        <div class="kick">PROGRAMMING LANGUAGES <span class="dim">· 1970 → 2025</span></div>
+        <div class="h2">RUST <span class="hl">才是新的 C</span></div>
+      </div>
+      <div class="chip" data-el="chip1" style="position:absolute;left:100px;top:420px"><i></i>ONE LANGUAGE</div>
+      <div class="chip cyan" data-el="chip2" style="position:absolute;left:470px;top:420px"><i></i>LOW-LEVEL SPEED</div>
+      <div class="card" data-el="photo" style="left:1180px;top:330px;width:600px;height:430px">
+        <img src="images/img-04.png" alt="figure">
+        <div class="tag">FIGURE</div>
+        <div class="cap"><b>TOP 10</b><span>原文配图原样进画面</span></div>
+      </div>
+      <div class="note">深色舞台 + 图形/图像动画 + 原文配图；底部留给字幕，不画进度条。</div>`,
+    paint(root, t, cues, dur) {
+      const c = (k, d = 0) => (cues[k] ?? k * 2) + d;
+      const p1 = seg(t, c(0), c(0) + 0.6), p2 = seg(t, c(1), c(1) + 0.7);
+      const el = s => root.querySelector(`[data-el="${s}"]`);
+      if (el('chip1')) { el('chip1').style.opacity = easeOut(p1).toFixed(3); el('chip1').style.transform = `translateY(${lerp(24, 0, easeOut(p1))}px)`; }
+      if (el('chip2')) { el('chip2').style.opacity = easeOut(p2).toFixed(3); el('chip2').style.transform = `translateY(${lerp(24, 0, easeOut(p2))}px)`; }
+      if (el('photo')) {
+        const p = easeOut(seg(t, c(0) + 0.3, c(0) + 1.1));
+        el('photo').style.opacity = seg(t, c(0) + 0.3, c(0) + 0.6).toFixed(3);
+        el('photo').style.transform = `perspective(1400px) rotateY(${lerp(-16, 0, p)}deg) translateX(${lerp(80, 0, p)}px) scale(${lerp(.9, 1, p)})`;
+        const img = el('photo').querySelector('img');
+        if (img) img.style.transform = `scale(${lerp(1.12, 1.02, easeOut(seg(t, c(0) + 0.3, dur)))})`;
+      }
+      const h = root.querySelector('.h2');
+      if (h) h.style.transform = `translateY(${lerp(20, 0, easeOut(seg(t, 0.1, 0.8)))}px)`;
+    }
+  },
+  {
+    html: `
+      <div class="head">
+        <div class="kick">TIMELINE <span class="dim">· ONE LANGUAGE</span></div>
+        <div class="h2">时间轴与<span class="hl">数据</span></div>
+      </div>
+      <div class="window" data-el="win" style="left:100px;top:330px;width:860px;height:480px">
+        <div class="winbar"><i></i><i></i><i></i><span>figure / chart</span></div>
+        <div class="chartclip"><img src="images/img-04.png" alt="chart"></div>
+      </div>
+      <div class="tl-list">
+        <div class="tl-row" data-el="row0"><span class="nd"></span><span class="yr">1978</span><div class="job">IBM · 大型机开发<small>从 PDP-11 开始</small></div></div>
+        <div class="tl-row" data-el="row1"><span class="nd"></span><span class="yr">2025</span><div class="job">开源核心贡献者<small>退休后仍在写</small></div></div>
+      </div>
+      <div class="note">原文数据图走独立图片卡；时间轴按 cues 逐行浮起。</div>`,
+    paint(root, t, cues, dur) {
+      const c = (k, d = 0) => (cues[k] ?? k * 2) + d;
+      const win = root.querySelector('[data-el="win"]');
+      const p = easeOut(seg(t, c(0), c(0) + 0.8));
+      if (win) { win.style.opacity = seg(t, c(0), c(0) + 0.3).toFixed(3); win.style.transform = `perspective(1500px) rotateY(${lerp(-14, 0, p)}deg) translateX(${lerp(90, 0, p)}px)`; }
+      ['row0', 'row1'].forEach((k, i) => {
+        const el = root.querySelector(`[data-el="${k}"]`); if (!el) return;
+        const p2 = easeOut(seg(t, c(i), c(i) + 0.5));
+        el.style.opacity = seg(t, c(i), c(i) + 0.25).toFixed(3);
+        el.style.transform = `translateX(${lerp(36, 0, p2)}px)`;
+      });
+    }
+  }
+];
+
+/* ======================= 通用工具 ======================= */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const easeBack = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const easeInOut = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const lerp = (a, b, p) => a + (b - a) * p;
+
+/* ======================= 背景 canvas ======================= */
+const cv = document.getElementById('bgfx'), ctx = cv.getContext('2d');
+const rnd = (() => { let s = 20260101; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; })();
+const particles = Array.from({ length: 64 }, () => ({
+  x: rnd() * 1920, y: rnd() * 1080, vx: (rnd() - .5) * 26, vy: (rnd() - .5) * 26,
+  r: 1 + rnd() * 2.2, hue: rnd() > .72 ? '73,198,255' : (rnd() > .5 ? '255,90,31' : '255,255,255'), ph: rnd() * 6.28,
+}));
+const cols = Array.from({ length: 34 }, (_, i) => ({ x: 30 + i * 57, speed: 70 + (i % 7) * 34, off: (i * 97) % 900, chars: Array.from({ length: 22 }, () => rnd() > .5 ? '1' : '0') }));
+function drawBg(t, shotIdx) {
+  ctx.clearRect(0, 0, 1920, 1080);
+  const pts = particles.map(p => ({ x: ((p.x + p.vx * t) % 1920 + 1920) % 1920, y: ((p.y + p.vy * t) % 1080 + 1080) % 1080, p }));
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const dx = pts[i].x - pts[j].x, dy = pts[i].y - pts[j].y, d = Math.hypot(dx, dy);
+    if (d < 180) { ctx.strokeStyle = `rgba(120,160,200,${((1 - d / 180) * 0.11).toFixed(3)})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[j].x, pts[j].y); ctx.stroke(); }
+  }
+  for (const q of pts) {
+    const tw = .55 + .45 * Math.sin(t * 1.6 + q.p.ph);
+    ctx.fillStyle = `rgba(${q.p.hue},${(0.12 + .3 * tw).toFixed(3)})`;
+    ctx.beginPath(); ctx.arc(q.x, q.y, q.p.r * (.8 + .4 * tw), 0, 6.2832); ctx.fill();
+  }
+  // 二进制雨按镜头索引错峰出现；示例：仅某些镜头显示
+  if (shotIdx === 1) {
+    ctx.font = '600 18px "Noto Sans Mono CJK SC", monospace'; ctx.textAlign = 'center';
+    for (const c of cols) for (let k = 0; k < 22; k++) {
+      const y = ((c.off + c.speed * t + k * 52) % 1240) - 80;
+      ctx.fillStyle = `rgba(160,210,255,${(0.05 + 0.13 * (1 - k / 22)).toFixed(3)})`;
+      ctx.fillText(c.chars[k], c.x, y);
+    }
+  }
+}
+
+/* ======================= 挂载镜头 + __hv 契约 ======================= */
+const shotsRoot = $('#shots');
+SCENES.forEach((sc, i) => {
+  const el = document.createElement('section');
+  el.className = 'shot'; el.dataset.idx = i; el.innerHTML = sc.html;
+  shotsRoot.appendChild(el);
+});
+const shotEls = $$('#shots .shot');
+let active = 0, duration = 0, cues = [];
+function marksIn(root) {
+  return $$('[data-cue]').length;
+}
+window.__hv = {
+  count: () => SCENES.length,
+  select(i, seconds, cueTimes) {
+    active = i; duration = seconds; cues = cueTimes ?? [];
+    shotEls.forEach((el, k) => el.classList.toggle('active', k === i));
+    // data-cue 占位符替换成本镜头内实际开口秒数（1 起句子序号 → cues）
+    const root = shotEls[i];
+    if (root) root.querySelectorAll('[data-cue]').forEach(el => {
+      const n = parseInt(el.dataset.cue, 10);
+      el.style.opacity = 0;
+      el.dataset.cueAt = cues[n - 1] ?? 0;
+    });
+  },
+  seek(t) {
+    window.__hv.__last = t;
+    const root = shotEls[active];
+    if (root && SCENES[active]?.paint) SCENES[active].paint(root, t, cues, duration);
+    drawBg(t + active * 11.3, active);
+    const grid = $('#grid');
+    if (grid) grid.style.transform = `translateY(${(t * 6) % 96}px)`;
+    return t;
+  },
+  seeked: t => Math.abs(t - (window.__hv.__last ?? 0)) < 1e-9,
+};
+
+// 调试：?shot=1&t=2.4 定格一帧；无参数时自动播放第 1 镜头
+const QS = new URLSearchParams(location.search);
+const CUES = SHOTS.map(s => {
+  const base = TL[s.from - 1];
+  return TL.slice(s.from - 1, s.to).map(ms => (ms - base) / 1000 + 0.2);
+});
+const DURS = SHOTS.map((s, i) => {
+  const end = i + 1 < SHOTS.length ? TL[SHOTS[i + 1].from - 1] - 200 : TL[TL.length - 1] + 2500;
+  return (end - (TL[s.from - 1] - 200)) / 1000;
+});
+if (QS.has('shot')) {
+  const i = clamp(parseInt(QS.get('shot'), 10) - 1, 0, SCENES.length - 1);
+  window.__hv.select(i, DURS[i], CUES[i]);
+  window.__hv.__last = parseFloat(QS.get('t') ?? '1');
+  window.__hv.seek(window.__hv.__last);
+} else if (QS.has('play')) {
+  let start = null;
+  const loop = now => {
+    start ??= now;
+    const tt = ((now - start) / 1000) % Math.max(DURS[0] || 6, 1);
+    window.__hv.select(0, DURS[0] || 6, CUES[0] || []);
+    window.__hv.__last = tt;
+    window.__hv.seek(tt);
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

@@ -1,38 +1,34 @@
 ---
 name: html-video
-description: 文章 URL → 解说视频。抓正文与配图、组件搭 slides、逐页演讲稿、分句、克隆配音、裁剪静音、合成 MP4，再出带字幕的 final-srt.mp4 与逐帧动效的 final-dyn.mp4。两个人审断点与断点续跑。
+description: 文章 URL → 解说视频。抓正文与配图、逐段演讲稿、分句、克隆配音、裁剪静音、逐帧动效动画，只产出带字幕的 final-dyn.mp4。两个人审断点与断点续跑。
 disable-model-invocation: true
 ---
 
 # html-video：文章 URL → 解说视频
 
-一条流水线，十二步，两个人工断点。静态版与逐帧动效版（`motion`）是并列的两条成片路径，**两条都要出**。所有中间产物落盘，任何一步失败都能从断点续跑。整条流水线由一个工具包办：`$HV`（`html-video-toolbox`）的 `screenshot` / `state` / `check` / `pages` / `tts` / `asr` / `compose` / `verify` / `motion` 子命令。
+一条流水线，两个人工断点，**只产出逐帧动效成片 `final-dyn.mp4`（已烧字幕）**。不再生成幻灯片 `slides` / 封面 `covers`，不再生成静态 `final.mp4` / `final-srt.mp4`。流程：`fetch` → `script` → `review-script` → `speech` → `review-speech` → `tts-text` → `tts` → `motion`（写出 `shots.json`、`motion.html`，渲染并烧字幕成 `final-dyn.mp4`）。所有中间产物落盘，任何一步失败都能从断点续跑。工具用 `$HV`（`html-video-toolbox`）的 `state` / `check` / `tts` / `asr` / `motion` 子命令；旧版 `screenshot` / `pages` / `compose` / `verify` 静态分支不再使用。
 
-**定位：粗剪。** 分句按语义走，不为了短视频节奏硬切。静态版 `final.mp4` 不烧字幕，字幕交剪辑器精修；动效版 `final-dyn.mp4` 交付时已带字幕。
+**定位：粗剪。** 分句按语义走，不为了短视频节奏硬切。唯一交付成片 `final-dyn.mp4` 交付时已带字幕。
 
 **耗时预期**：VoxCPM2 在本机 CPU 上加载约 1.5–2 分钟，每句合成约 1–2 分钟。10 分钟成片按 1–2 小时估。先合成 1–2 句试听，再跑全量。回听校验（`asr`）另算：模型加载约 20 秒，每句再多几秒。
 
 **人工审核点铁律**：每个审核点（`review-script`、`review-speech`）用户说"看过了/没问题"之后，**第一步必须用 `read` 重新完整读取被审文件**（`script.md` / `speech.txt`），以磁盘上的内容为准；不许用上下文里的旧副本，不许只凭"用户说没问题"就直接往下走。用户很可能直接改了文件——不重读 = 审核白做，下游全按旧内容生产。
 
-**审核产物只读铁律**：用户审核过的文件（`script.md`、`speech.txt`）在审核点之后**一个字都不许改**——包括为了让 `$HV check` 变绿而重新断行、补标点、改标点、调语序。**审核完也无需再校验**：`check script` / `check speech` 只在 agent 写完时跑一次，人工改过的断句以人的判断为准，重跑只会报出无意义的告警。要改只能改用户没审的下游文件（`speech.tts.txt`、`index.html`、`cover.html`）。
+**审核产物只读铁律**：用户审核过的文件（`script.md`、`speech.txt`）在审核点之后**一个字都不许改**——包括为了让 `$HV check` 变绿而重新断行、补标点、改标点、调语序。**审核完也无需再校验**：`check script` / `check speech` 只在 agent 写完时跑一次，人工改过的断句以人的判断为准，重跑只会报出无意义的告警。要改只能改用户没审的下游文件（`speech.tts.txt`、`shots.json`、`motion.html`）。
 
 **`tts` / `asr` 一律丢后台跑**（`background_bash`），别占着前台等；启动后用 `read_process_output` 轮询进度，等日志出现完成标志或进程退出再看结果。
 
 | 步骤 | 产物 | 谁做 |
 |---|---|---|
 | `fetch` | `url`、`article.md`、`title.md`、`images/` | agent |
-| `slides` | `index.html`、`slides/slide-01.png …` | agent + `screenshot` |
-| `covers` | `covers/cover-16x9.png`、`cover-4x3.png`、`cover-3x4.png` | agent + `screenshot --covers` |
-| `script` | `script.md` | agent（每页一段演讲稿） |
+| `script` | `script.md` | agent（每章节一段演讲稿） |
 | `review-script` | 无（人工断点） | 人 |
-| `speech` | `speech.txt`、`slides/pages.json` | agent（分句）+ `pages` |
+| `speech` | `speech.txt` | agent（分句）+ `check speech` |
 | `review-speech` | 无（人工断点） | 人 |
 | `tts-text` | `speech.tts.txt` | agent（LLM 转口语稿 + 数字读法二次检查 + 多音字同音替换），替换表交人工核对后才 `state done` |
 | `tts` | `voice/`、`subs/final.srt`、`voice/asr.json` | `tts`（合成 + 体检重做）+ `asr`（逐句回听校验） |
-| `compose` | `final.mp4`、`final.srt` | `compose`（ffmpeg） |
-| `verify` | 无（验收报告） | `verify` |
-| `burn-subs` | `final.ass`、`final-srt.mp4` | agent（必须，`verify` 过后必做） |
-| `motion` | `shots.json`、`motion.html`、`final-dyn.mp4`（**烧字幕**） | agent 写画面 + `motion` 逐帧渲染 + 烧字幕 |
+| `motion` | `shots.json`、`motion.html`、`final.ass`、`final-dyn.mp4`（**已烧字幕，唯一成片**） | agent 写画面 + `motion` 逐帧渲染 + 烧字幕 |
+
 
 ## 目录
 
@@ -41,15 +37,11 @@ disable-model-invocation: true
 ├── url                    # 一行原文 URL
 ├── article.md             # 原文正文，保留原文语言，无标题/导航/推荐阅读
 ├── title.md               # 文章标题（可译成中文）
-├── images/                # 配图 img-01.jpg …（无图不建）
-├── script.md              # 每页一段演讲稿（页数 = slides 数）
-├── index.html             # 960×540 幻灯片（组件搭积木）
-├── slides/                # slide-01.png … 1920×1080
-│   └── pages.json         # 句子 → 页 映射
-├── cover.html             # 三张平台封面（从 template/cover.html 复制）
-├── covers/                # cover-16x9.png / cover-4x3.png / cover-3x4.png（`slides` 步的必备产物）
-├── speech.txt              # 分句后的中文口播稿（纯文本），每页一段，阿拉伯数字
-├── speech.tts.txt          # 配音稿（纯文本），数字转中文读法，行与 speech.txt 一一对应（agent 自己二次检查读法，不入人工审）
+├── images/                # 原文配图 img-01.jpg …（无图不建）
+├── assets/                # 联网搜索下载的素材：logo、界面截图、产品图、照片等
+├── script.md              # 每章节一段演讲稿（`## NN 标题`）
+├── speech.txt             # 分句后的中文口播稿（纯文本），每章节一段，阿拉伯数字
+├── speech.tts.txt         # 配音稿（纯文本），数字转中文读法，行与 speech.txt 一一对应
 ├── voice/
 │   ├── raw/               # 模型原始输出 sent-0001.wav
 │   ├── sent-0001.wav      # 裁剪静默后
@@ -62,19 +54,18 @@ disable-model-invocation: true
 │   ├── asr.json           # 逐句转录结果：原文 / 转录 / 相似度 / 是否通过
 │   ├── asr-retry.json     # 待重新合成的句子，通过校验后自动移除
 │   └── bad/               # 转录不一致的音频存档（排错用，不自动删）
-├── subs/final.srt
-├── final.mp4
-├── final.srt              # 外挂字幕
-├── final.ass              # 烧字幕用的带样式 ASS（burn-subs 生成）
-├── final-srt.mp4          # 烧好字幕的成片（burn-subs 产物，可选）
-├── motion.html            # 动效版画面（与 index.html 无关，重新设计）
-├── shots.json             # 动态镜头表：{"shots":[{"from":1,"to":2},…]}，与 pages.json 同构
+├── subs/final.srt         # tts 产出的字幕
+├── final.srt              # 烧字幕用的 SRT（来自 subs/final.srt）
+├── final.ass              # 烧字幕用的带样式 ASS（白字黑描边）
+├── motion.html            # 动效版画面（独立重新设计）
+├── shots.json             # 动态镜头表：{"shots":[{"from":1,"to":2},…]}，与 SCENES 一一对应
 ├── shots/                 # 仅在动效版确实要外部素材时才建（默认不建）
 ├── .motion/               # motion 的逐镜头中间产物 shot-01.mp4 …（可删，删了会重渲）
 │   └── final-dyn-nosub.mp4 # 无字幕母版（重烧字幕的唯一来源，不要删）
-├── final-dyn.mp4          # 动效版成片（**已烧字幕**，必做产物）
+├── final-dyn.mp4          # 唯一成片（**已烧字幕**，必做产物）
 └── progress.json          # 断点状态
 ```
+
 
 `$SKILL` = 本文件所在目录。`<slug>` 是文章目录路径，工具在任意目录都能执行；`mkdir` / `curl` 这类命令在文章目录里执行。
 
@@ -101,7 +92,7 @@ ls $HV
 
 - 截图后端是 headless Chromium，用 `CHROME_PATH` 或 `--chrome-path` 指定；找不到会直接报错，**不要再退回 firefox / playwright 截图**。没有浏览器就先装，或者让用户提供路径。
   **`command -v chromium` 有输出不代表工具找得到**：nix profile 之类的自建路径下，工具按固定名字找不到，要显式 `export CHROME_PATH=$(command -v chromium)` 再跑 `screenshot` / `motion`。
-- 字体：`$SKILL/assets/fonts/` 内置 Noto Sans CJK SC / Mono / Serif，生成 deck 时复制到 `<slug>/fonts/`；缺失时回落系统字体，不阻断。
+- 字体：`$SKILL/assets/fonts/` 内置 Noto Sans CJK SC / Mono / Serif，复制到 `<slug>/fonts/` 供 `motion.html` 与烧字幕（`fontsdir=fonts`）使用；缺失时回落系统字体，不阻断画面但会影响版式。
 - 音色：`$SKILL/assets/cloned-voice.wav` 必须存在，**缺失就停**，提示用户补充后继续。
   `assets/cloned-voice.txt` 是它的转录，`tts --voice-text` 会把它和参考音频一起当条件用（每一句都带）；不给就只剩纯音色克隆。
   换音色直接换这个文件（或 `--voice` 指到别处），静音裁剪与响度对齐由 `tts` 每次开跑自动做。
@@ -118,6 +109,8 @@ $HV state status <slug>
 ```
 
 输出里的 `next` 就是当前该做的步骤，`paused` 非空表示在等人。完成一步立刻：
+
+> 本流程不再生成 `slides` / `covers` 与 `final.mp4` / `final-srt.mp4`；旧版状态机里若还列出 `slides`、`compose`、`verify` 等遗留步骤，直接忽略它们的产物要求，不要补幻灯片、封面或静态成片，最终以 `shots.json` + `motion.html` + `final-dyn.mp4` 齐全为准。
 
 ```bash
 $HV state done <slug> <step>
@@ -158,52 +151,18 @@ curl -L --fail -A 'Mozilla/5.0' -o images/img-01.jpg '<图片 URL>'
 
 5. `$HV state done <slug> fetch`
 
-## 1 · slides
+## 1 · 章节划分（不生成 slides）
 
-用 `$SKILL/template/` 里的组件搭 `index.html`，视觉与 `html-ppt` 的非代码模板保持一致：
+**不再生成幻灯片页面或封面**：不要写 `index.html` / `cover.html`，不要跑 `$HV screenshot`，不要产出 `slides/slide-*.png` 或 `covers/`。`$SKILL/template/` 里的幻灯片组件与 `cover.html` 只留作历史，不进入当前流程。
 
-1. 读 `$SKILL/template/COMPONENTS.md`，按内容选组件
-2. `cp $SKILL/template/skeleton.html <slug>/index.html && cp -r $SKILL/assets/fonts <slug>/fonts`（字体随 index.html 的相对路径 `fonts/OOO.ttc` 加载，避免依赖系统字体；不复制也能跑，只是回落系统字体）
-3. 把 `$SKILL/template/components/*.html` 的 `<section>` 按叙事顺序粘进去，替换文案与序号；关键数字/结论包 `<span class="hl">`
-4. 要贴代码就用 `code.html`（纯代码页）或 `code-image.html`（代码 + 输出图）：一页 12–16 行，`<pre><code class="language-rust">` 里的 `&` 和 `<` 写成 `&amp;` / `&lt;`，行号由 `skeleton.html` 脚本自动加，不要手写；全篇最多两三页
-
-**必须为全文生成全部页面**，8–14 页（短文 5 页起），第一页 `cover`、最后一页 `closing`，不允许只生成前几页。配图用相对路径 `images/img-XX.jpg`。不要写页面局部样式，只用 `base.css` 里的类。每页必须是 `class="slide"` 的 `<section>`，`skeleton.html` 自带的居中样式、←→ 键盘翻页与幻灯片下方圆点页码脚本不要删。关键信息（数字、结论、核心术语）用 `<span class="hl">` 打品牌色，每页 1–3 处；图文页正文区自动铺满，图片随剩余高度伸缩。**`<em>` 不是高亮**：`base.css` 里 `h1 em` 是排印用的弱化灰（`color: var(--muted)`、`font-weight: 500`），标题里要品牌色一律用 `<span class="hl">`，拿 `<em>` 当强调截出来是灰字，不是橙色。**品牌色只给关键数据与重点文字**：箭头、连接符（`<span class="arrow">` 的 `→` / `×` 等）一律用中性色（`--muted` / `--soft`），不许染品牌色，也不许把品牌色铺到装饰元素、边框、图标上。
-
-代码页的语法着色靠 `skeleton.html` 里的 hljs CDN（`highlight.min.js`）；没网时自动退化成纯文本代码块，行号和布局不变，**不要因为本地预览没颜色就改成手写 `<span>` 上色**。
-
-截图（1920×1080）：
-
-```bash
-$HV screenshot <slug>/index.html -o <slug>/slides
-```
-
-- `-r 1080` 是默认档位：长边 = 档位 × 16 / 9 = 1920px，短边按页面比例。
-- 产物 `slides/slide-01.png …`，数量与页数一致；只截部分页用 `-n 1-3`。
-- 浏览器路径：`--chrome-path /path/to/chromium` 或 `CHROME_PATH`。
-
-**截图后必须逐张自查**：用 `read` 打开 `slides/slide-*.png` 每一张，确认 ① `<span class="hl">` 高亮颜色正常显示（品牌橙，不是黑/白/灰/透明、同一页不混用两种高亮色），且标题里没有 `<em>` 冒充高亮（`h1 em` 是灰色弱化，标题里出现灰字就是漏改）；② 布局没塌——无文字溢出、无重叠、无被裁切、无大片空白、图片没变形、标题与正文没贴边。任何一张不合格就回改 `index.html`，重跑 `$HV screenshot`，直到全部通过。不许凭记忆认为「应该没问题」。
-
-这一步**不写** `pages.json`，它要等分句完成（文件名零填充由 `pages` / `compose` 统一处理）。
-
-**平台封面（必须做）**：用 `$SKILL/template/cover.html` 同一套视觉出三张。`covers/` 是 `slides` 步的必备产物，缺了 `$HV state done <slug> slides` 会一直不生效：
-
-```bash
-cp $SKILL/template/cover.html <slug>/cover.html
-$HV screenshot <slug>/cover.html --covers -o <slug>/covers
-```
-
-- 产物 `covers/cover-16x9.png`（1920×1080）、`covers/cover-4x3.png`（1440×1080）、`covers/cover-3x4.png`（1080×1440），按短边 1080 出图。三个 `<section class="slide">` 的宽高比必须是 16:9 / 4:3 / 3:4，改尺寸或删页都直接报错。
-- 只改三个 `<section>` 里的文案，不动 `cover.html` 的布局样式。
-- **居中硬规则**：kicker、标题、导语、分隔线、署名这整块内容，在画面里必须**水平居中且垂直居中**。不许偏左、不许压底、不许改成左对齐或上下分栏。截完逐张 `read` 看图，确认居中、无溢出、`<span class="hl">` 颜色正常；不合格就改文案或换更短的标题重截。
-- 封面是三张，缺一张都不算完成；不是断点步骤，不单独 `state done`，但必须先出完三张才能 `state done <slug> slides`。
-
-`$HV state done <slug> slides`
+- 章节划分只体现在 `script.md` 的 `## NN 标题`；画面结构在 §11 直接用 `motion.html` + `shots.json` 实现。
+- 不再需要 `pages.json`；分句段落就是章节边界。旧版状态机若还检查 `slides/pages.json`，只写一个含页标题与句子区间的逻辑元数据即可，**不要生成任何 slide 图片/HTML/封面**。
 
 ## 2 · script
 
-按 slides 的页数写 `script.md`：一页一段演讲稿，段前用 `## NN 标题` 标记。
+按文章章节/叙事段写 `script.md`：一个章节一段演讲稿，段前用 `## NN 标题` 标记。
 
-- `##` 标题数量必须等于 `slides/slide-*.png` 数量，顺序与页面一致
+- `##` 标题按叙事顺序连续；每个 `##` 下至少一段正文（不再对应任何 slide 图片）
 - 每页一段口播稿，可以多句；不写分点、不写舞台提示；**不要使用破折号**
 - 内容来自 `article.md`：原文是外文就用中文写，数字保留阿拉伯形式
 - **外文原文不是一句对一句翻的。** 先读懂整段在讲什么，合上原文用中文讲一遍，再落笔。原文的从句结构、`之所以…是因为…`、`不只是…更是…` 这类框架拆开重排，句子可以合并、拆开、换顺序，只要事实和数字不丢。跟着原文的句子走，写出来的就是硬翻译
@@ -239,15 +198,9 @@ $HV screenshot <slug>/cover.html --covers -o <slug>/covers
     ## 02 大模型直接读写权重
     研究者只看原始权重，就能说出一个网络被训练来做什么。
 
-校验：
+校验：自查 `script.md` 每个 `##` 标题下都有正文、没有空段。本流程不再生成 slides，旧版 `$HV check script` 的 slide 数量比对不作为阻断项。
 
-```bash
-$HV check script <slug>
-```
-
-`ok: true` 要求 `pages` 与 `slides` 数量一致、每页都有正文。
-
-**写完必须逐段重读一遍做通顺检查（不能省）**，`check script` 只查页数与空段，查不出语病：
+**写完必须逐段重读一遍做通顺检查（不能省）**，工具/人工检查只查段落与空段，查不出语病：
 
 1. 断句与搭配：`收敛进最优`、`避免 A 和 B` 这种一半对一半错的搭配；动宾、主谓是否对得上。
 2. 主语与句式：被动句里插主动动词、缓兵句里换主语（`它连训练循环都不被允许写`）。
@@ -256,7 +209,7 @@ $HV check script <slug>
 5. 指标引用是否指得清：`第 10 层第 2 号注意力头` 而不是 `十号第二头`。
 6. 这一段念出来像不像人在说话：抽象名词（变现、撮合、协调、自利者、侧车）和英文直译词组（`以别的方式变现`、`没有出现任何价格`、`完成四万次撮合`）逐处换成白话；一句一个判断的短句堆叠要合并成有承接的段落。拿不准就大声念一遍，念着别扭的地方就是要改的地方。
 
-逐段列出问题 → 改 → 重跑 `$HV check script`。通顺检查之后必须再通读一遍全文找翻译腔：这一步和上面六条查的不是同一件事，`check script` 一条都拦不住，用户只会给你四个字「不说人话」。翻译腔有个能数出来的判据：某一段的中文句子数跟原文那段几乎一样多，基本就是一句对一句搬的，那一段整段重写。改完脚本要连带重做下游：`speech.txt` 重新分句 → `pages` → `check speech` → `speech.tts.txt` → `check tts-text`。
+逐段列出问题 → 改 → 重查每个 `##` 都有正文、没有空段。通顺检查之后必须再通读一遍全文找翻译腔：这一步和上面六条查的不是同一件事，任何工具校验一条都拦不住，用户只会给你四个字「不说人话」。翻译腔有个能数出来的判据：某一段的中文句子数跟原文那段几乎一样多，基本就是一句对一句搬的，那一段整段重写。改完脚本要连带重做下游：`speech.txt` 重新分句 → `check speech` → `speech.tts.txt` → `check tts-text`。
 
 `$HV state done <slug> script`
 
@@ -264,11 +217,11 @@ $HV check script <slug>
 
 **停在这里，不要继续分句。** 把 `script.md` 交给用户审查：
 
-- 每页是否对应正确的 slide
-- 有没有漏页、重复、跨页
+- 每章节是否对应文章的正确段落
+- 有没有漏段、重复、跨章节
 - 事实、数字、语气是否要改
 
-**用户确认后，第一步：用 `read` 重新读取整个 `script.md`**（不要用上下文里的旧版本，也不要只看用户贴的片段）。读到的内容与上下文不一致时，以文件为准，**不要重跑 `$HV check script`**（审核后不再校验被审文件），直接同步下游（`speech.txt` → `pages` → `speech.tts.txt` → `check tts-text`）。
+**用户确认后，第一步：用 `read` 重新读取整个 `script.md`**（不要用上下文里的旧版本，也不要只看用户贴的片段）。读到的内容与上下文不一致时，以文件为准，**不再对已审文件跑旧版校验**，直接同步下游（`speech.txt` → `speech.tts.txt` → `check tts-text`）。
 
 确认与磁盘内容一致后，再：
 
@@ -291,17 +244,11 @@ $HV state done <slug> review-script
 - 不让分句跨页；数字保持阿拉伯形式；句末标点保留
 - 不要产生只含标点的句子
 
-**代码符号写真身，不写读法。** `speech.txt` 是字幕的唯一来源，屏幕上要看到 `foo.rs`、`mem::transmute`、`&str`，就在这里原样写；「点 rs」「冒号冒号」「下划线」这类念法是给模型的，只能出现在 `speech.tts.txt`（§6）。写反了不会报错，成片里的字幕就会是「写成 mem 冒号冒号 transmute」。
+**代码符号写真身，不写读法。** `speech.txt` 是字幕的唯一来源，屏幕上要看到 `foo.rs`、`mem::transmute`、`&str`，就在这里原样写；「点 rs」「下划线」这类念法是给模型的，只能出现在 `speech.tts.txt`（§6）。**「冒号冒号」连 `speech.tts.txt` 都不许写**：双冒号直接不读，写成空格分隔（`mem::transmute` → `mem transmute`）。写反了不会报错，成片里的字幕就会是「写成 mem 点 rs transmute」。
 
 写完自查一遍：全文 grep `冒号|点 [A-Za-z]|下划线|星号|斜杠|空行`，命中的逐条判断是正常中文（`双冒号`、`点号`这类真在讲标点的句子）还是 TTS 读法误入，后者必须改回符号。
 
-然后生成 `pages.json`：
-
-```bash
-$HV pages <slug>
-```
-
-工具按 `script.md` 的页标题和 `speech.txt` 的段落边界生成 `slides/pages.json`，并校验 script 页数、speech 段落数、slides 图片数三者一致。
+**不需要生成 `pages.json`**：`speech.txt` 的段间空行就是章节边界。若旧版状态机强行检查 `slides/pages.json`，只写逻辑元数据（`from` / `to` / `title`），不要生成 slide 图片或 HTML。
 
 校验：
 
@@ -321,9 +268,9 @@ $HV check speech <slug>
 
 - 分句是否自然、有没有断在奇怪的位置
 - 译文是否准确、有没有漏译或错译
-- 数字是否保留阿拉伯数字、`pages.json` 的页边界是否合理
+- 数字是否保留阿拉伯数字、章节分段是否合理
 
-**用户确认后，第一步：用 `read` 重新读取整个 `speech.txt`**（不要用上下文里的旧版本）。内容有变就以文件为准：重跑 `$HV pages`，并**重做 `speech.tts.txt`**（它逐行对应 `speech.txt`，行数和行序都会变），再 `$HV check tts-text`。**不要再跑 `$HV check speech`**：审核版已定，工具的两级切分规则只是建议，重跑只会报出人工判断过的“错误”。
+**用户确认后，第一步：用 `read` 重新读取整个 `speech.txt`**（不要用上下文里的旧版本）。内容有变就以文件为准：**重做 `speech.tts.txt`**（它逐行对应 `speech.txt`，行数和行序都会变），再 `$HV check tts-text`。**不要再跑 `$HV check speech`**：审核版已定，工具的两级切分规则只是建议，重跑只会报出人工判断过的“错误”。
 
 确认与磁盘内容一致后，再：
 
@@ -331,7 +278,7 @@ $HV check speech <slug>
 $HV state done <slug> review-speech
 ```
 
-用户要求改，就改 `script.md` / `speech.txt`，重跑 `pages`，不要跳过任何一个 review。改动后同样不对被审文件跑 `check script` / `check speech`。
+用户要求改，就改 `script.md` / `speech.txt`，同步 `speech.tts.txt`，不要跳过任何一个 review。改动后同样不对被审文件重跑旧校验。
 
 ## 6 · tts-text
 
@@ -339,11 +286,11 @@ $HV state done <slug> review-speech
 
 - 行数、顺序、段落空行与 `speech.txt` **完全一致**
 - `##` 标题行不进语音、不进字幕（工具按行数对齐时自动跳过），保留原样即可，不需数字转换
-- 每行去掉行尾句读标点（`。，；：、！？`），TTS 读起来自然；顿号在行中间照常保留
+- 每行去掉行尾句读标点（`。，；：、！？`），TTS 读起来自然；顿号在行中间照常保留。**行尾是 `)` 时不要移除，右括号是有效字符**（例如 `foo(bar)` 这类行尾代码标识符的右括号必须保留，只删句读标点）
 - 阿拉伯数字、年份、小数、百分比、金额、单位、版本号改成中文读法
 - 不改语义、不增删内容；拿不准的按最自然的读法写
 
-**符号的念法只写在这一步的文件里。** `foo.rs` → `foo 点 rs`、`mem::transmute` → `mem 冒号冒号 transmute`、`&str` → `引用 str`、`imports_granularity` → `imports granularity`，全部只改 `speech.tts.txt`。`speech.txt` 保持符号原样（它是字幕源），**一个字符都不动**——把读法写回 `speech.txt` 就是成片字幕里出现「写成 mem 冒号冒号 transmute」的直接原因。
+**符号的念法只写在这一步的文件里。** `foo.rs` → `foo 点 rs`、`mem::transmute` → `mem transmute`（**双冒号 `::` 直接略掉，不要读「冒号冒号」**）、`&str` → `引用 str`、`imports_granularity` → `imports granularity`，全部只改 `speech.tts.txt`。`speech.txt` 保持符号原样（它是字幕源），**一个字符都不动**——把读法写回 `speech.txt` 就是成片字幕里出现「写成 mem 点 rs transmute」的直接原因。
 
 **先定读法，再动笔。** 同一个数字有两种读法，先看它在句子里指什么：
 
@@ -393,6 +340,8 @@ $HV state done <slug> review-speech
 | `钉住` / `钉到` | dìng | dīng | `定住` / `定到` |
 | `长大` / `增长` | zhǎng | cháng | `掌大` / `增掌` |
 | `回调` | diào | tiáo | `回吊`（实测：换完 ASR 转写回「回调」，相似度 0.91–0.95） |
+| `调用` / `调另一个查询` | diào | tiáo | `吊用` / `吊另一个查询` |
+| `调保留时间`（调＝调整） | tiáo | diào | `条保留时间` |
 | `重写` / `重回` | chóng | zhòng | 表里没有稳妥替身：写稿阶段就改说「换语言」「改写」，别留到这一步 |
 | `了解` / `了结` | liǎo | le | 没有合适的同音字：回改 `speech.txt` 前先问用户 |
 
@@ -432,7 +381,7 @@ $HV tts <slug> --gpu --voice $SKILL/assets/cloned-voice.wav --voice-text $SKILL/
 
 命令耗时以十分钟计，**丢后台跑**，不要前台阻塞。
 
-**开跑前必须确认 `slides/pages.json` 是最新的**：页间 800ms 静默的位置由它决定（不是 `speech.txt` 的段落）。`$HV pages` 必须在最终版 `speech.txt` 定稿后跑过，`pages.json` 最后一条的 `to` 要等于句子总数。`pages.json` 比 `speech.txt` 旧，800ms 就会落在错的句子上，`compose` 时翻页音效会叠进人声。
+**本流程不再生成 `slides/pages.json`**：`tts` 直接按 `speech.txt` 的段落与句边界生成 `voice/timeline.json` 和 `subs/final.srt`；旧项目若仍带 `pages.json` 才需要保持它与最终版 `speech.txt` 同步。
 
 可选：`--model-dir <dir>`、`--force`（全量重合成）、`--only 1,3,5`（只处理这几句）、`--retry`（只重合成 `voice/asr-retry.json` 里的句子）、`--cfg` / `--steps` / `--max-len`（生成参数）、`--rate-tolerance`（语速离群阈值，默认 0.25）、`--pitch-tolerance`（音高偏离参考音频的阈值，默认 0.15）、`--min-timbre`（音色相似度下限，默认 0 表示按参考音频自标定）。工具一次加载模型，逐句独立合成：每句都把 `voice/ref.wav` 当音色前缀、同一段音频配上 `--voice-text` 的转录当续写前缀（`Combined` 模式，模型因此知道这段音频说了什么）；没给 `--voice-text` 就退回纯 `Reference` 克隆。随后裁剪每句首尾静音（阈值 -50dB；句首留 ≤50ms、句尾留 0.2s——模型收尾的 -45dB 残响不能被当成静音删掉，否则句尾会硬切），按句间 250ms、段间 400ms、页间 800ms（给翻页音效留静默）拼接，音轨首尾各留静默（`--lead-in-ms` 默认 400、`--tail-ms` 默认 600，成片开场与结尾都先静一拍），写出 `voice/full.wav`、`voice/timeline.json`、`voice/manifest.json`、`subs/final.srt`。
 
@@ -454,7 +403,7 @@ $HV tts <slug> --gpu --voice $SKILL/assets/cloned-voice.wav --voice-text $SKILL/
 - 断点粒度是句子：`speech.tts.txt` 某行不变就跳过该句；只改了几句就只重合成那几句。
 - `manifest.json` 记录了每条语音对应的原文与配音稿，可逐条核对。
 
-**合成完必须逐句回听校验，不能直接进 `compose`：**
+**合成完必须逐句回听校验，不能直接进 `motion`：**
 
 ```bash
 $HV asr <slug>
@@ -512,33 +461,16 @@ $HV tts-audit <slug> --voice $SKILL/assets/cloned-voice.wav
 
 `$HV state done <slug> tts`
 
-## 8 · compose
+## 8 · compose / verify（已移除）
+
+**不再生成静态 `final.mp4` 与 `final-srt.mp4`，也不再运行 `$HV compose` / `$HV verify` / `$HV burn-subs`。** 旧版状态机里的 `compose`、`verify` 步骤是遗留静态分支；不要为它们补静态成片。音轨来自 `voice/full.wav`，画面、字幕全部在 `motion` 一步合成到 `final-dyn.mp4`。
+
+## 10 · 字幕（烧进唯一成片 final-dyn.mp4）
+
+**不再产出静态 `final-srt.mp4`**；`final.srt` / `final.ass` 只用于给 `final-dyn.mp4` 烧字幕。先确保有 `final.srt`（`tts` 产出 `subs/final.srt`，拷成 `final.srt`），再生成 `final.ass`（样式固定：白字 `&H00FFFFFF`、3px 黑描边 `&H00000000`、`BorderStyle: 1`、`Alignment: 2`、左右边距 `16`、`MarginV 30`、`Fontsize 80`；折行交给 libass `WrapStyle: 0`）：
 
 ```bash
-$HV compose <slug>
-```
-
-按 `pages.json` 每页图显示到「下一页第一句开始前 200ms」，首页从 0、末页到音轨结束（含 `tts` 留的 600ms 尾静默，画面停住再收尾）；挂 `voice/full.wav`，导出**不带字幕**的 `final.mp4`，同时把 `subs/final.srt` 复制成 `final.srt`。每次翻页（除首页外每页切点）叠一次 `assets/page-flip.mp3` 翻页音效（音量 `--flip-gain`，默认 0.5，0 关闭）：音效末尾对齐切页点、整段落在 `tts` 留的页间静默里，不盖人声；页间静默不足 0.55s 时报警告：先查 `slides/pages.json` 是不是最新的（`to` 等于句子总数、与 `voice/timeline.json` 的 800ms 位置对得上），不是就先 `$HV pages <slug>` 再重跑 `$HV tts`（**不加 `--force`**，句子没变就跳过合成，只重拼接、只改静默，几分钟完事）；确认 `pages.json` 没问题才考虑 `--force`。`--flip-gain` 调低只是把重叠变小，不算修好。音效内置在二进制里，混音写临时轨、不改 `voice/full.wav`，音轨总长与字幕时间轴不变（页间静默本来就写进 `timeline.json` 与 `subs/final.srt`）。用户随后在剪辑器里自行导入字幕并精修。
-
-`$HV state done <slug> compose`
-
-## 9 · verify
-
-```bash
-$HV verify <slug>
-```
-
-必须 `ok: true`。硬检查：页覆盖完整、字幕条数与句子数一致且文本等于 `speech.txt`、音轨与成片时长差 < 0.5s。逐句语速异常（同样按「一个汉字 = 一个英文单词 = 1」算，0.08–0.60 秒/单位）和 `voice/quality.json` 里的体检离群只进 `warnings`，不阻断——阻断发生在 `tts` / `tts-audit`。
-
-`$HV state done <slug> verify`
-
-## 10 · burn-subs（必须）
-
-`verify` 通过后**必须继续做这一步**，把 `final.srt` 烧进视频；产出独立的 `final-srt.mp4`，**不动 `final.mp4`**，`final.srt` 仍保留给剪辑器。没产出 `final-srt.mp4` 就不算整条流水线完成。
-
-**1. `final.srt` → `final.ass`**（不能直接 `subtitles=final.srt` + `force_style`：SRT 被 libass 按 384×288 的默认 PlayRes 缩放，字号和边距数值全部失真；必须落成显式 `PlayResX: 1920 / PlayResY: 1080` 的 ASS）。用 python 生成，样式硬编码：黑字、3px 白描边、`BorderStyle: 1`、`Alignment: 2`（底部居中）、左右边距 `16`、底部边距 `MarginV`、字号 `Fontsize`，折行交给 libass（`WrapStyle: 0`，放不下自动两行居中）：
-
-```bash
+cd <slug> && cp subs/final.srt final.srt 2>/dev/null || true
 cd <slug> && python3 - <<'EOF'
 import re
 
@@ -571,7 +503,7 @@ YCbCr Matrix: TV.709
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Noto Sans CJK SC,{FONT_SIZE},&H00000000,&H00000000,&H00FFFFFF,&H00000000,0,0,0,0,100,100,0,0,1,3,0,2,16,16,{MARGIN_V},1
+Style: Default,Noto Sans CJK SC,{FONT_SIZE},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,3,0,2,16,16,{MARGIN_V},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -579,33 +511,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 open('final.ass', 'w', encoding='utf-8').write(header + '\n'.join(ev) + '\n')
 print(len(ev), 'events')
 EOF
+
 ```
 
-字体名必须用 `Noto Sans CJK SC`（`fonts/NotoSansCJK-VF.otf.ttc` 内含该 family，`fc-query` 可验证），`fontsdir` 指向 `<slug>/fonts/`，由 libass 解析，**不要依赖系统 fontconfig 命中别的字体**。
-
-**2. 烧录**（必须带 `-nostdin`，并丢后台跑——ffmpeg 在某些前端环境里前台会卡在等 stdin，后台同样命令几十秒就完）：
-
-```bash
-ffmpeg -hide_banner -nostdin -y -i final.mp4 -vf "subtitles=final.ass:fontsdir=fonts" -c:a copy final-srt.mp4
-```
-
-**3. 自查**：只在日志里找 `fontselect: (Noto Sans CJK SC, 400, 0) -> .../NotoSansCJK-VF.otf.ttc` 确认字体命中。**不要改 `FONT_SIZE` / `MARGIN_V`**：这两个值固定，精修交给剪辑器。抽帧只在两种情况下做：字幕文字内容不对（回到 §11.5 的字幕返工流程），或要确认字幕在深色背景上是否可读。
-
-这一步不是断点步骤，不进 `state`，`burn-subs` 重跑只花一次转码时间。
+字体名必须用 `Noto Sans CJK SC`（`fonts/NotoSansCJK-VF.otf.ttc` 内含该 family），`fontsdir` 指向 `<slug>/fonts/`。烧录命令见 §11.6，只烧 `final-dyn.mp4`。
 
 ## 11 · motion：逐帧动效版
 
-前面的 `compose` 是静态画面：一张张 PNG 按 `pages.json` 的时长硬拼，画面 0 运动。想要真正的动态成片，另开一程，**产物独立（`final-dyn.mp4`），不覆盖 `final.mp4`**。前置条件是 `tts` 已完成（要 `voice/timeline.json` 与 `voice/full.wav`）；`script.md` / `speech.txt` 沿用，不重写。
+`motion` 是唯一的最终成片步骤：用 `voice/timeline.json` 与 `voice/full.wav` 逐帧渲染并合成为**唯一成片 `final-dyn.mp4`**（烧好字幕）。前置条件是 `tts` 与回听/体检已完成；`script.md` / `speech.txt` 沿用，不重写。
 
-**画面完全重新设计，不是把 slides 加个 Ken Burns。** 不要拿 `index.html` 改，不要沿用 `.slide` 的版心与字号。
+**画面完全重新设计，不是幻灯片加 Ken Burns。** 不沿用任何幻灯片模板的版心与字号（本流程不生成 `index.html` / slides / covers）。
 
-**动效版一律用 `template/motion-scene.html` 的构件画出来：白底 + 墨黑 + 信号橙。不铺照片背景，也不去搜素材图。** 照片压在文字底下，观众分不清哪张是文章的证据、哪张是随手找的，而且一路看下来每个镜头都长一个样（实测直接被用户打回）。
+**动效版一律用 `template/motion-dark.html` 的暗色动效风格画出来：深色舞台 + 橙/青/黄高亮 + 图形/图像动画 + 粒子背景。**（用户确认的定稿方向：暗色版本，见 `demo.html` 样例。）画面不能只堆文字：**每个镜头都必须有真正的图形/图像动画在表达台词，禁止整镜只有标题或卡片的淡入、上移；文字淡入/位移不算动效。** 至少一个视觉元素要随时间改变形态或内容（曲线生长、柱条伸缩、节点连线、图片擦入/平移/缩放、SVG 路径绘制、Canvas 图形动画等），文字只做标题与标签。**必须联网搜索并下载素材丰富画面**：每个镜头都要主动去网上找可核实的图片素材（品牌 logo、产品图、界面截图、示意图、历史照片、仓库卡片、插画等），下载到 `<slug>/assets/`（或 `demo-assets/`）并用相对路径引用，用图片/图形做叙事主角，不要全程只有文字和纯色块；原文没有配图时也要主动搜。每个没有原文配图的镜头至少补 1 张联网图片素材（卡片/照片窗口/图标拼贴都算），整片至少下载 8 张外部素材；只找到 SVG 图标时可以组合成图标拼贴，但不能整镜只有文字。**禁止底部进度条**（底部留给烧录字幕）；禁止把照片铺满屏当背景；原文配图、历史照片、截图走有边框的图片卡（一镜一图）。
 
-**但原文自带的数据图表、时序图、架构图是证据，要原样进画面。** 用户的原话：「如果原文有配图，生成 `final-dyn.mp4` 时就应该添加到视频中，否则很多解说都不直观」——讲「16 并发四成二、32 并发四成五」「中间那条绿线」时只放数字条，观众接不上。这类图走 `figure` 构件单独成镜（§11.3）：一镜一图、铺满正文区、图注写口径，关键线条/箭头用 `marks` 橙框按句号亮起。评分表这类结构化的表仍可 `score` 重画；文章头图那种装饰插图不进画面。旧的 `template/motion.html`（Ken Burns + 满屏照片）已废弃，见 §11.4。
+**原文自带的数据图表、时序图、架构图是证据，要原样进画面。** 用户的原话：「如果原文有配图，生成 `final-dyn.mp4` 时就应该添加到视频中，否则很多解说都不直观」——讲「16 并发四成二、32 并发四成五」「中间那条绿线」时只放数字条，观众接不上。原文图表走图片窗口镜头（§11.3），一镜一图、擦入显示、图注写口径，关键位置可叠橙框。评分表这类结构化的表可以重画；旧的 `template/motion.html` 与白底 `template/motion-scene.html` 都已废弃，见 §11.4。
 
 ### 11.1 分镜
 
-先写 `shots.json`，与 `pages.json` 同构，但镜头粒度自己定（一句一个镜头也行）：
+先写 `shots.json`（镜头区间表；没有 `pages.json` 也可直接写，镜头粒度自己定，一句一个镜头也行）：
 
 ```json
 { "shots": [ { "from": 1, "to": 2 }, { "from": 3, "to": 3 } ] }
@@ -623,81 +546,58 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 -vf "subtitles=final.ass:fontsdir=f
 
 `from`/`to` 是 `speech.txt` 的句子序号，必须从 1 连续覆盖到末句，工具会校验。时长**不写**：由 `voice/timeline.json` 的句子时间反推，切镜头点 = 该镜头首句开口前 200ms，所以删掉了「手工填时长导致音画不同步」这个错误源。
 
-### 11.2 画面：构件为主，原文图表用 `figure`
+### 11.2 画面：暗色图形动画为主，配图与图标作证
 
-一个镜头只讲一件事，画面从 §11.3 的 `kind` 里挑，不要另起一套版式。
+一个镜头只讲一件事，画面从 §11.3 的暗色动效风格里选：hero 大字 + 齿轮/环、图片卡时间轴、图表窗口、雷达/条形图、肖像 + 时间轴、代码窗口 + 输出截图、卡片轮播、粒子收尾。允许自由组合 SVG/CSS/Canvas 图形，不要照搬静态幻灯片。
 
-- **原文的数据图、时序图、架构图进 `figure` 镜头。** 旁白念到某条曲线、某张表、某段时序时，只放数字条或行表观众接不上：把 `images/` 里那张原图原样铺进镜头，图注写清口径（输入长度、拓扑、单位），关键位置用 `marks` 橙框跟句子亮起。**数字必须与原文逐格对照**——把评分表里 C# 的 `4.5` 抄成 `4.0`，成片里就是一个没人查得出来的假数据。
-- **装饰性插图不贴。** 文章头图、氛围插画不是证据，不进画面；需要重画的表（评分表）仍可用 `score`，结构化的东西（分层、一发多、时间轴）仍用构件。
-- **没有插图的镜头也不需要背景图。** 数字块、纯排版、收尾页用 `big` / `rows` / `stack`，白底就够；画面靠动效活，不靠图。
-- **配图镜头单独成镜，一镜一图。** 一张图放进 `from/to` 覆盖该图对应那几句的镜头，别把两张图塞进同一屏（曲线缩到半幅，刻度就看不见了）。
-- **语义要对得上**：一发多用 `split`、分层用 `stack`、时间上用 `timeline`、比大小用 `bars`、四条并列动线用 `four`、逐行长大的表用 `rows` / `score`。凑不出对应构件就换一种讲法，不要把一张照片硬塞进去充数。
-- `shots/` 目录只在确实需要一张外部素材时才建，默认不建。
+- **图像叙事，不要文字动画凑数。** 能画成示意图、对比图、数据图、流程图、截图或照片的，就把图像/图标/图表做进画面，用擦入、平移、缩放、高亮、描框、逐段展开、局部放大等动画驱动；禁止整镜只做文字淡入和位移动效。每镜至少 1 个图像/图形动画元素（原文图表窗口、下载素材图片卡、SVG 绘制动画、Canvas 图形动画都算），文字淡入/位移不算。
+- **原文的数据图、时序图、架构图、截图进图片窗口镜头。** 一镜一图、铺满正文区，原图原样显示（可擦入），图注写口径；数字与原文逐格对照，不许编数。
+- **历史照片/原文配图做有边框的图片卡**：深色卡片 + 圆角 + 阴影/高光扫过 + 图片内缓推近，不做满屏背景。
+- **素材必须联网找**：用 `web_search` / `fetch_content` / 直接抓取，下载品牌 logo、产品图、界面截图、示意插画、历史照片等（Simple Icons CDN、GitHub OpenGraph 仓库卡片 `https://opengraph.githubassets.com/1/<owner>/<repo>`、Wikimedia API、官方产品页等），存到 `<slug>/assets/` 或 `demo-assets/`，HTML 里用相对路径引用；图标/图片不只做配角，可以用来做轮播、对比卡、拼贴推近等主视觉。只使用可核实的素材，不编造内容。下载失败时换镜像或换素材来源，不能退回到纯文字画面。
+- **文字只做标题、标签与数据**：标题 ≤ 2 行，一镜 2–4 个视觉元素；不要整屏只放 8–10 行字。次要句子交给旁白和字幕。
+- **语义要对得上**：时间上用时间轴、比例用条形图/雷达图、前后对比用轮播/卡片、代码用代码窗口、收尾用粒子/同心环。
+- 镜头里的动画全部由 `t` / `cues` 计算，禁止 `@keyframes` / `transition` / `rAF` / `Date.now` / `Math.random`。
 
 ### 11.3 场景模板（动效版只用这一个）
 
-`template/motion-scene.html`：白底 + 墨黑 + 一个信号橙，全部动效由 `seek(t)` 驱动，用它把结构和数据画出来。
-`template/motion.html` 已废弃，别再复制它（§11.4）。
+`template/motion-dark.html`：深色舞台 + 橙/青/黄高亮 + Canvas 粒子/二进制雨，全部动效由 `seek(t)` 驱动。模板里自带 `.kick` / `.h2` / `.card` / `.window` / `.codecard` / `.tl-list` / `.bar-row` / `.gridcards` 等暗色样式和 `window.__hv` 契约；`SCENES` 里每个镜头写 `{ html, paint(root, t, cues, dur) }` 即可。
+`template/motion.html`、`template/motion-scene.html` 已废弃，别再复制它们（§11.4）。
 
 ```bash
-cp $SKILL/template/motion-scene.html <slug>/motion.html
+cp $SKILL/template/motion-dark.html <slug>/motion.html
 cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生成 ass → 烧字幕
 ```
 
 填三样数据就成片：
 
 1. `TL`：抄 `voice/timeline.json` 里每句的 `start_ms`
-2. `SHOTS`：句子区间，必须从 1 连续覆盖到末句
-3. `SCENES`：一个镜头一条配置，`kind` 决定构件，`c` 是"本镜头第几句"（1 起，工具把真实开口时间注进 cues）
-
-| kind | 画面 | 关键字段 |
-|---|---|---|
-| `grid3` | 三块图标卡，图标逐笔描出 | `t / s / icon / c` |
-| `four` | 四条动线：收敛、赛跑、拐进侧池、响应后继续 | `t / s / c / mode`（converge、race、divert、after）|
-| `gauges` | 三根竖条 + 大数字 | `t / v / x / c` |
-| `rows` | 行表，逐行浮起 | `k / v / c` |
-| `score` | 重画的评分表：逐行浮起，✓ / △ / ✕ 一格一格亮 | `n / cells[ok·mid·no] / v / x / hot / c` |
-| `bars` | 横向条形图 | `l / v / x / hot / c` |
-| `stack` | 分层栈 | `t / c` |
-| `flow` | 虚线数据道 + token 流动，可撞闸门、改道、掉落 | `nodes / lane / tokens[{x,c,bad,divert,drop,stall}]` |
-| `split` | 一发多，连线生长后粒子沿曲线流动 | `src / outs / note2` |
-| `timeline` | 时间轴 + 进度带 + 节点脉冲 | `marks[{t,s,c,hot}]` |
-| `trace` | 瀑布图 | `rows[{t,o,w,c}]` |
-| `form` | 字段表 | `k / v / r / c` |
-| `big` | 大数字、大字 | `big / sub` |
-| `figure` | 原文配图（图表 / 时序图 / 架构图）：擦入 + 图注，可按句亮起橙框标注 | `src / cap / c / marks[{x,y,w,h,c}] / note / noteC` |
+2. `SHOTS`：句子区间，必须从 1 连续覆盖到末句（与 `shots.json` 一致）
+3. `SCENES`：一个镜头一条，`{ html: 画面结构, paint(root, t, cues, dur): 逐帧动效 }`；元素出场用 `cues[k]`（本镜头第 k+1 句真实开口秒数），禁止写死秒数
 
 这套模板特有的坑（都踩过）：
 
-- **不画底部进度条**：底部要留给烧录字幕，进度条会和字幕抢位置。
-- **卡片底色必须和画布区分**：白底页面上 `background:#fff` 的卡片等于没有卡片，用 `var(--card)`（暖灰）。
-- **类名别用 `.lane`**：flow 镜头的 SVG 已经占了，四条动线的那个叫 `.lane2`。
+- **不画底部进度条**：底部 y>900 要留给烧录字幕；模板只保留顶部 HUD（可选），正文、卡片、图表都不进 y>900 的字幕带。
+- **不要上下扫描光条**：开场或任何镜头不要画橙色上下扫描线/光带（`a-scan` 一类元素）；**背景也不要斜向橙蓝光带**（从左上角扫到右下角的渐变条）。暗场流动用粒子、二进制雨、缓慢光斑即可。
+- **深色主题**：卡片/面板用 `var(--card)` / `var(--panel)` 与背景区分，文字用 `--ink`，不要出现白底卡片。
+- **字体路径要改。** 模板里写的是 `url("fonts/…")`，复制 `<slug>/motion.html` 时确保 `<slug>/fonts/` 已复制；缺失会回落系统字体、字号和折行全变。
+- **图片与 SVG 图标要能加载**：渲染前确认相对路径与 `images/` / `demo-assets/` / `assets/` 存在；图片卡内做 `scale(1.16→1.02)` 缓推。
+- **不能只动透明度**：每个元素除了 `opacity` 还要有真实的形态变化（路径 `stroke-dashoffset` 生长、柱条 `width/scale`、位移/旋转/缩放、图片缓推/换图、数据数字/点位变化等）；`--preview` 两张静帧要能看出图形或图像内容有变化，不能只是淡入了一半。
+- **镜头开场不能空等**：至少一个图形/图像动画元素在本镜头第 1 句（cue 0）就出现并持续运动；其余元素按台词 cues 分批出现。禁止只有标题长时间空着，后面才集中弹元素；两个元素出场之间隔得久时，已有图形/图片必须有连续变化（点位流动、路径绘制、缓推、计数等）。
+- **卡片轮播**：前后卡片缩小/旋转/半透明，当前卡描橙边；轮播推进按 `cues` 或本地时间驱动，不依赖 CSS 动画。
 - **SVG 描边要从头画**：`stroke-dashoffset` 取负值（`-L * (1 - p)`）；正值是从尾巴往回退。
-- **连线坐标用 `getBoundingClientRect()` 减 SVG 的 rect**，别用 `offsetLeft`：父级一定位就错位。
-- **一个镜头 1–3 个元素**，元素间隔 8–15 秒正常；旁白句子不上屏（字幕会重复一遍）。
-- **字体路径要改。** 模板里写的是 `url("../fonts/…")`，那是相对 `template/` 的；复制到 `<slug>/motion.html` 后必须改成 `url("fonts/…")`，否则静默回落系统字体、字号和折行全变。
-- **进场方式写在 `data-anim` 上**，同一镜头混用两三种，别整屏一起上浮：
-
-  | 组 | 值 | 观感 |
-  |---|---|---|
-  | 位移 | `up`（默认）`down` `left` `right` `drop` | 常规滑入，`drop` 带回弹 |
-  | 缩放 | `pop` `zoom` `stretch` `openx` | 弹入 / 从大收小 / 从左边拉宽 / 从中间张开 |
-  | 揭示 | `wipe` `wiperight` `wipeup` `wipedown` `iris` `type` | 擦揭示（文字首选）、圆形展开、打字机式逐字推出 |
-  | 三维 | `flip` `flipy` `swing` `skew` | 绕上边缘 / 左边缘翻入、摆动、斜切正位 |
-  | 聚焦 | `blur` | 模糊聚焦，图块与截图用 |
-
-  `data-loop` 让元素进场后继续动：`float`（浮动）、`drift`（横向漂移）、`sway`（小幅摇摆）、`pulse`（呼吸缩放）、`breathe`（明暗呼吸）。只给独处元素用，别满屏都动。
-- **`flow` 难摆，轻易别用。** 节点固定在 `top:0`、虚线道固定在 `lane` 那一行，`lane` 给大了下半屏就是一片空白，节点还会挤成一排靠左。要表达"流过去"优先用 `split`（一发多、连线生长 + 粒子）或 `four`（四条并列动线）。
-- **`four` 的 `converge` 模式收尾会叠成一坨。** 三个点最后收敛到同一点，画面上就是一个粗黑疙瘩。表达"快慢/落后"用 `race`，表达"中途改道"用 `divert`。
-- **`figure` 的坐标是比例，不是像素。** `marks[].x/y/w/h` 取图框的 0–1 比例（原图坐标 ÷ 原图宽高），换图、换缩放都不会错位；`note` 相对 `.sc-body` 定位（`top:556px` 落在字幕带上方），不要再减 300。图注里写口径，不要复述旁白。
-- **`big` 的字数上限。** `bignum` 是 260px 等宽，中英混排时 CJK 与拉丁字母的字宽差很大（`写 Rust` 中间会裂开一条大缝）。`big` 只放 2–4 个汉字或一个数字，完整句子放 `t`（标题）。
+- **`window.__hv`** 契约必须在页面脚本里暴露 `count / select / seek / seeked`，`shoot` 工具靠它逐帧 seek；写错就报 `page does not expose window.__hv`。
+- **一个镜头 2–4 个视觉元素**，元素出场间隔 8–15 秒正常；旁白句子不上屏（字幕会重复一遍）。
+- **同音字替身不上屏**：`回吊`、`虫新` 这类只活在 `speech.tts.txt`，`motion.html` 只写本字 `回调` / `重新`。
 
 ### 11.4 旧模板（已废弃，禁止使用）
 
 
-废弃原因：它默认每个镜头都铺一张照片。画面被照片主导，同一篇文章的不同论点看起来一模一样；搜来的图和论点只是"气氛相关"，原文配图混在背景里也分不清是证据还是配图。用户对成片的原话是「不要使用有背景图片，而是使用动画效果」。
+废弃原因：`template/motion.html` 默认每个镜头都铺一张照片；`template/motion-scene.html` 是白底 + 墨黑 + 纯文字构件的旧模板，画面单调。用户已确认改用暗色版（§11.3 的 `motion-dark.html`）：深色舞台、图形与图像动画、原文图表/配图入镜、不铺满屏照片背景、不画底部进度条。
 
-看到 `<section class="shot">`、`.side-img`、`.scrim`、`.figure`、`data-anim="zoom-in"` 这类结构就是踩进了旧模板，回去用 §11.3 的 `motion-scene.html` 重写。
+看到 `白底` 页面、`.side-img`、`.scrim`、`data-anim="zoom-in"`、`#ffffff` 卡片这类结构就是踩进了旧模板，回去用 §11.3 的 `motion-dark.html` 重写。
+
+
+
 
 ### 11.5 渲染
 
@@ -741,45 +641,36 @@ done
 $HV motion <slug> --only 3,5,7,11 --force
 ```
 
-### 11.6 烧字幕（两个成片都要烧）
+### 11.6 烧字幕（唯一成片 `final-dyn.mp4`）
 
-动态版和静态版交付要求不同：`final.mp4` 保持无字幕给剪辑器（另出 `final-srt.mp4`），**`final-dyn.mp4` 直接就是烧好字幕的版本**（没有无字幕副本作为交付物，母版按下面放在 `.motion/`）。
-
-字幕用现成的 `final.ass`（`tts` 生成，`PlayResX: 1920`、`Fontsize 80`、`MarginV 30`），不用重新生成：
+`final-dyn.mp4` 直接就是烧好字幕的唯一交付成片（没有无字幕交付副本；无字幕母版留在 `.motion/final-dyn-nosub.mp4`）。字幕用 `final.ass`（§10：`PlayResX: 1920`、`Fontsize 80`、`MarginV 30`、**白字 `&H00FFFFFF` / 3px 黑描边 `&H00000000`**）：
 
 ```bash
-# 动态版：先留存无字幕母版，再烧
-cp final-dyn.mp4 .motion/final-dyn-nosub.mp4
+# 先留存无字幕母版，再烧字幕到 final-dyn.mp4（不要生成 final.mp4 / final-srt.mp4）
+cp .motion/final-dyn-nosub.mp4 .motion/final-dyn-nosub.keep.mp4 2>/dev/null || true
 ffmpeg -hide_banner -nostdin -y -i .motion/final-dyn-nosub.mp4 \
   -vf "subtitles=final.ass:fontsdir=fonts" \
   -c:a copy -c:v libx264 -crf 21 -preset medium -pix_fmt yuv420p .burning.mp4 \
 && mv .burning.mp4 final-dyn.mp4
-
-# 静态版
-ffmpeg -hide_banner -nostdin -y -i final.mp4 \
-  -vf "subtitles=final.ass:fontsdir=fonts" \
-  -c:a copy -c:v libx264 -crf 21 -preset medium -pix_fmt yuv420p final-srt.mp4
 ```
 
-不能 `-c:v copy`（烧字幕必须重编码）。**crf 用 21，不要用 18**：源已经是 crf 20 编过的，再降到 18 只会让文件怒张两三倍、画面不会更好。抽一帧看底部字幕区域，黑字白描边在深浅背景上都可读就算过；日志里要有 `fontselect: (Noto Sans CJK SC, 400, 0) -> ...`。
+不能 `-c:v copy`（烧字幕必须重编码）。**crf 用 21，不要用 18**：源已经是 crf 20 编过的，再降到 18 只会让文件怒张两三倍、画面不会更好。日志里要有 `fontselect: (Noto Sans CJK SC, 400, 0) -> ...`；抽一帧看底部字幕区域，白字黑描边在深浅背景上都可读就过。
 
-**字幕改字不用重跑语音。** 发现字幕里是口语读法（`冒号冒号`、`点 rs`）、或就是句子写错了，按这个顺序重做即可，`voice/full.wav` 一个字节不动：
+**字幕改字不用重跑语音。** 发现字幕里是口语读法（`点 rs`、`下划线`）、或就是句子写错了，按这个顺序重做即可，`voice/full.wav` 一个字节不动：
 
 1. 改 `speech.txt` 里那几行（只改文本，不改行数、不改断行）
 2. 同步 `voice/timeline.json` 对应条目的 `text` 字段（**时间戳与 `tts_text` 不动**）；用脚本按行号配对，不要手改 JSON
-3. 按 §7 的 `strip_tail_punct` 规则（先删 `。，；：、！？!?,.;:`，再删 `—-）)`）重算 `subs/final.srt`，拷成 `final.srt`
+3. 按 §7 的 `strip_tail_punct` 规则（只删行尾句读标点 `。，；：、！？!?,.;:`；**行尾的 `)` / `）` 是有效字符，不要删**）重算 `subs/final.srt`，拷成 `final.srt`
 4. 从 `final.srt` 重生 `final.ass`（§10 的脚本，`FONT_SIZE 80` / `MARGIN_V 30`）
-5. 静态版：`$HV compose <slug>` 重出 `final.mp4`，再烧 `final-srt.mp4`
-6. 动态版：从 `.motion/final-dyn-nosub.mp4` 重烧 `final-dyn.mp4`
-7. 两个文件都抽帧确认改的那两句（用 `grep -n` 从 `final.srt` 拿到行号，再按时间戳定位）
+5. 从 `.motion/final-dyn-nosub.mp4` 重烧 `final-dyn.mp4`
+6. 抽帧确认改的那两句（用 `grep -n` 从 `final.srt` 拿到行号，再按时间戳定位）
 
 **只改一个词的读音，比改字重、比改台词轻，但链路仍是整条。** `speech.tts.txt` 换同音字之后：
 
 1. `$HV tts <slug> --only <句号> --force --gpu ...` 重合成（`full.wav` / `timeline.json` / `subs/final.srt` 一起重生）
 2. `$HV asr <slug> --only <句号>` 回听。**这一步会清空 `accepted`**，把之前 `--accept` 过的句号补回去（`asr <slug> --accept 8,18`），否则退出码仍是非零
 3. `$HV tts-audit` 确认没有新的离群句
-4. `$HV compose` → 重生 `final.ass` → 重烧 `final-srt.mp4`
-5. `$HV motion <slug> --force` 全量重渲 → 重烧 `final-dyn.mp4`（句子时长变了，`--only` 补不了时间轴）
+4. `$HV motion <slug> --force` 全量重渲 → 从 `.motion/final-dyn-nosub.mp4` 重烧 `final-dyn.mp4`（句子时长变了，`--only` 补不了时间轴）
 
 实测：改 4 句的 `回调` 读音，重合成 3 分半、`asr --only` 25 秒，剩下的都是转码和 12 分钟渲染。
 
@@ -788,35 +679,32 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 \
 1. `script.md`、`speech.txt`、`speech.tts.txt` 三处同一句一起改。断行别动，行数对不上会全线报错
 2. `$HV tts <slug> --only <句号> --force --gpu ...` 重合成这一句，`timeline.json` / `full.wav` / `subs/final.srt` 一起重生
 3. `$HV asr <slug> --only <句号>` 回听。**`asr` 会重写整份 `asr.json` 并把 `accepted` 列表清空**，之前 `--accept` 过的那批要重新 accept 一遍
-4. 同一句话往往也写在 `index.html` 的 slide 里：改文案 → `$HV screenshot <slug>/index.html -o <slug>/slides -n <页码>` 只重截那一页 → `$HV compose` → 重生 `final.ass` → 重烧 `final-srt.mp4`
-5. 动态版：`$HV motion <slug> --force` 全量重渲（时间轴漂了，`--only` 不够）→ 重烧 `final-dyn.mp4`
-6. `$HV verify <slug>` 收尾
+4. 若画面文字也写了这句，同步改 `motion.html` / `shots.json`
+5. `$HV motion <slug> --force` 全量重渲（时间轴漂了，`--only` 不够）→ 从 `.motion/final-dyn-nosub.mp4` 重烧 `final-dyn.mp4`
+6. 抽帧确认该句字幕与画面，流程结束
 
 ## 硬规则
 
-- `script.md` 一页一段，页数 = slides 数；`speech.txt` 段落数 = `script.md` 页数。
-- **同音字替身只活在 `speech.tts.txt` 里。** `回吊`、`虫新` 这类为了读音改的写法不许出现在 `motion.html` / `index.html` 的画面文字上，屏幕上永远是 `回调`、`重新`；从 `speech.tts.txt` 拷文案到画面时最容易带过去，写完 grep 一遍替换表里的词。
-- **`speech.txt` 是字幕源，写符号原样；`speech.tts.txt` 是配音稿，只写读法。** `foo.rs` / `mem::transmute` / `&str` 这类必须原样出现在 `speech.txt`；「点 rs」「冒号冒号」不许写进去。写反了不报错，成片字幕直接照抄。
+- `script.md` 一段章节一个 `## NN 标题`；`speech.txt` 段落数 = `script.md` 章节数（不再对应任何 slide 图片）。
+- **同音字替身只活在 `speech.tts.txt` 里。** `回吊`、`虫新` 这类为了读音改的写法不许出现在 `motion.html` 的画面文字上，屏幕上永远是 `回调`、`重新`；从 `speech.tts.txt` 拷文案到画面时最容易带过去，写完 grep 一遍替换表里的词。
+- **`speech.txt` 是字幕源，写符号原样；`speech.tts.txt` 是配音稿，只写读法。** `foo.rs` / `mem::transmute` / `&str` 这类必须原样出现在 `speech.txt`；「点 rs」「下划线」不许写进去；**`speech.tts.txt` 也不许出现「冒号冒号」**，`mem::transmute` 写成 `mem transmute`，双冒号直接不读。写反了不报错，成片字幕直接照抄。
 - 字幕文本永远来自 `speech.txt`（中文、阿拉伯数字），行尾句读标点由 `tts` 自动去掉（屏幕上拖尾标点很突兀）；`speech.tts.txt` 只给 TTS 读，必须保留供排错。
 - `article.md` 保留原文语言，不翻译；翻译只发生在 `speech.txt`。
 - 数字读法分两类：数量按数值（二十），年份/编号逐位（二零二四）；`speech.tts.txt` 写完必须做二次检查，按数字类型逐处核对读法。
 - 多音字只能同音替换，不许换词改义；替换前先确定这个词在这句里的正确读音（`发行版` 读 xíng，写成 `发航版` 就是把对的改错）；替换表必须经用户确认才能 `state done tts-text`。
-- 不改原文、不编内容。`check script` / `check speech` **只在 agent 自己写完时跑一次**；一旦过了人工审核点，被审文件（`script.md` / `speech.txt`）**不再校验**——人工改过的断句优先于工具规则，重跑只会产出无用告警。
+- 不改原文、不编内容。`check speech` **只在 agent 自己写完时跑一次**；一旦过了人工审核点，被审文件（`script.md` / `speech.txt`）**不再校验**——人工改过的断句优先于工具规则，重跑只会产出无用告警。
 - 每个审核点结束后必须 `read` 重读被审文件，没重读就不许 `state done`、不许往下走。
-- 审核过的 `script.md` / `speech.txt` 是只读的：不许为了让校验变绿而重新断行、补标点、改语序。要动手只能改用户没审的下游（`speech.tts.txt`、`index.html`、`cover.html`），`speech.tts.txt` 与 `pages.json` 必须按审核版重新生成。
+- 审核过的 `script.md` / `speech.txt` 是只读的：不许为了让校验变绿而重新断行、补标点、改语序。要动手只能改用户没审的下游（`speech.tts.txt`、`shots.json`、`motion.html`），`speech.tts.txt` 必须按审核版重新生成。
 - 页时间只能落在句边界上，不按字数估算。
-- `compose` 产物 `final.mp4` 永远不带字幕；烧字幕只发生在必做的 `burn-subs` 步（`final.srt` → `final.ass` → `final-srt.mp4`），不得在 `compose` 的 ffmpeg 里加 `subtitles`；`final.srt` 始终保留给用户后期。`verify` 过后没烧出 `final-srt.mp4`，流水线不算完。`burn-subs` 的 `FONT_SIZE` / `MARGIN_V` 固定为 `80` / `30`，**不许改**；烧完只查 `fontselect` 日志确认字体命中，**不抽帧看图**。
-- 每句合成音频都要过 `$HV asr` 回听校验，并过 `$HV tts-audit` 体检（音色/音高/语速/响度）；重查只带 `--only` 跑出问题的那几句；`voice/asr-retry.json` 非空就不许 `state done tts`、不许 `compose`。英文标识符转录对不上属 ASR 缺陷，用 `--accept` 划掉，**不重合成、不改中文音译**。
+- 唯一交付成片是 `final-dyn.mp4`（已烧字幕）；不生成 `final.mp4` / `final-srt.mp4`，不跑 `compose` / `verify` / `burn-subs`。烧字幕只看 `final.srt` → `final.ass`（白字黑描边）→ `final-dyn.mp4`；`FONT_SIZE` / `MARGIN_V` 固定为 `80` / `30`，**不许改**；烧完查 `fontselect` 日志命中 `Noto Sans CJK SC`。
+- 每句合成音频都要过 `$HV asr` 回听校验，并过 `$HV tts-audit` 体检（音色/音高/语速/响度）；重查只带 `--only` 跑出问题的那几句；`voice/asr-retry.json` 非空就不许 `state done tts`。英文标识符转录对不上属 ASR 缺陷，用 `--accept` 划掉，**不重合成、不改中文音译**。
 - `voice/bad/` 里的存档是排错证据，校验通过也不删。
-- 截图只走 `$HV screenshot`，不许换浏览器、不许用 playwright 兜底。
-- 截图后必须逐张看图确认高亮颜色与布局；有不合格的就改 `index.html` 重截，不许直接进 `script`。
-- 平台封面必做：`cover.html` + `covers/cover-16x9.png`、`cover-4x3.png`、`cover-3x4.png` 三张都要有，缺一张 `slides` 步就 `done` 不了；截完逐张看图确认居中。
 - 这是粗剪：允许句子偏长、允许停顿不完美，精修交给剪辑器。
-- 动效版画面底部 y>900 留给烧录字幕：**不画底部进度条**，正文与卡片都不进这条带。
-- 动效版的卡片底色一律 `var(--card)`：白底页面上纯白卡片等于没有卡片，必须能看出边界。
+- 动效版统一暗色舞台（深色背景 + 橙/青/黄高亮）：卡片底色用 `var(--card)`，禁止白底卡片；不画底部进度条（底部留给字幕）。
 - 动效版**一个镜头最多 3 个文字元素**（kicker + 标题 + 1–2 行要点；代码块、配图各算一个）。讲稿里次要的句子交给人声和字幕，不上屏；要点超过 2 行就拆镜头，不要往一屏里堆。
-- 动效版的 `data-cue` **只按台词内容钉，不许为了凑间隔提前**；元素间隔 8–15 秒属于正常，背景 Ken Burns 一直在动。
-- `motion` 是必做步，不是可选项：`state done <slug> motion` 要求 `shots.json`、`motion.html`、`final-dyn.mp4` 三样都在。**动效版必须是 `template/motion-scene.html` 的构件动画：不许铺照片背景、不许去搜素材图**；**原文自带的数据图表、时序图、架构图必须用 `figure` 镜头原样放进画面**（一镜一图、图注写口径、关键位置用 `marks` 橙框按句亮起；数字与勾叉逐格核对原图）；一个镜头不超过 3 个元素、第一个元素落在 `data-cue="1"`（不许出现只有人声、画面上没字的镜头）；卡片底色用 `var(--card)`；不画底部进度条，正文避开 y>900 的字幕带。渲完必须逐镜头抽帧看图，发现问题用 `--only <镜头> --force` 补渲。
+- 动效版画面必须用图形/图像动画表达台词：**禁止整镜只有标题/卡片的淡入上移**；必须上网搜索图片素材（logo、仓库卡片、截图、照片等）下载进 `assets/` 丰富画面，原文配图之外至少补 8 张外部图片素材，没有原文配图的镜头至少 1 张联网素材；`--preview` 两帧必须能看出图形/图像内容变化。
+- 动效版的 `data-cue` **只按台词内容钉，不许为了凑间隔提前**；元素间隔 8–15 秒属于正常，背景粒子/二进制雨一直在动。
+- `motion` 是唯一的最终成片步骤，不是可选项：交付必须齐 `shots.json`、`motion.html`、`final-dyn.mp4`；旧版 `state` 若仍列 `slides` / `compose` / `verify` 是遗留分支，不要为它们补产物。**动效版必须用 `template/motion-dark.html` 的暗色动效风格：深色舞台 + 橙/青/黄高亮 + 图形/图像动画 + Canvas 粒子；不铺满屏照片背景、允许下载 SVG 图标/logo 素材；开场镜头不要橙色上下扫描线，背景不要斜向橙蓝光带**；原文自带的图表/截图/照片走图片窗口或图片卡（一镜一图、数字与原文逐格核对）；每镜 2–4 个视觉元素、不能整屏只有文字；不画底部进度条，正文避开 y>900 的字幕带；禁止同音字替身上屏。渲完必须逐镜头抽帧看图，发现问题用 `--only <镜头> --force` 补渲。
 - 任何一步失败先看 `$HV state status`，不要从头重跑。
 
 ## 故障处理
@@ -824,7 +712,6 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 \
 | 现象 | 处理 |
 |---|---|
 | `找不到 Chromium/Chrome` | `command -v chromium` 有输出就直接 `export CHROME_PATH=$(command -v chromium)`；真没装再装，或用 `--chrome-path` 指定 |
-| `第 N 页尺寸为 0` | `index.html` 里没有 `class="slide"`，或页面结构被改坏 |
 | `缺少克隆音色参考音频` | 把参考音频放到 `$SKILL/assets/cloned-voice.wav`，或 `--voice` 指定 |
 | `模型目录无效` | `--model-dir ~/models/VoxCPM2` 或设 `VOXCPM_MODEL_DIR` |
 | `invalid asr model directory` | 缺 `~/models/Fun-ASR-Nano-2512/model.pt` 或 `Qwen3-0.6B/tokenizer.json`，补齐或 `--model-dir` / `FUNASR_MODEL_DIR` |
@@ -839,24 +726,22 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 \
 | `digits_left` 非空 | `speech.tts.txt` 还有阿拉伯数字，改中文读法 |
 | 数字读法念错（如 `20` 变 `二零`、`105` 变 `一百五`） | `check tts-text` 查不出来；回 §6 做二次检查，按数量/编号分类重写那几行，再重跑 `check tts-text` |
 | `asr` 卡在英文标识符句（`napi-rs`、`WASM`、`ts.Transformer` 相似度低） | ASR 英文转写缺陷，不是读错，**不要重合成、不要改中文音译**；`$HV asr <slug> --accept <句号>` 划掉即可（中文部分对得上就不管英文） |
-| `pages.json 不连续` | 重跑 `$HV pages <slug>`，别手改 from/to |
 | `score` 镜头的勾叉或总分对不上原文 | 重画评分表时逐格抄原文的 ✓ / △ / ✕ 与总分；抄错一个数，成片里就是个没人查得出来的假数据 |
 | 动效版一屏堆了 8–10 行字 | 违反「一镜最多 3 个元素」：次要句子留给人声和字幕，或按句拆镜头 |
-| 动效版有 5–10 秒画面完全不动 | 相邻元素的 cue 间隔太长；在中间那个 cue 补一个真在讲当前句的元素（总数不超 3），或把这个镜头拆成两个 |
+| 动效版有 5–10 秒画面完全不动 | 相邻元素的 cue 间隔太长；在中间那个 cue 补一个真在讲当前句的元素（总数不超 4），或把这个镜头拆成两个 |
 | 画面文字与语音差半句以上 | `data-cue` 是按"第几句"数出来的，先把该镜头每句台词列出来，逐元素标"它对应第几句"再填；不要凭感觉数 |
 | 动效版一屏堆了 8–10 行字 | 违反「一镜最多 3 个文字元素」：把讲稿的次要句子留给人声和字幕，或按句拆镜头，不要删原句只上屏一小半 |
+| 动效版整镜只有文字淡入/上移，或全程纯色块+文字、缺少图片素材 | 缺图形/图像动画：先上网搜索并下载 logo/仓库卡片/截图/照片等素材到 `assets/`（每镜无原文配图至少 1 张、整片至少 8 张），用相对路径引用并做边框图片卡/缓推/拼贴动画；`--preview` 两帧确认内容在变，改完 `--only N --force` 补渲 |
 | 画面串上「回吊」「虫新」这类字 | 同音字替身从 `speech.tts.txt` 拷进了画面文字；改回本字，替身只留在配音稿里 |
-| `state done speech` 报 `prerequisite steps not done: review-script` | 先 `state done review-script`；`speech.txt` / `pages` 可以先写，状态只能按顺序推 |
+| `state done speech` 报 `prerequisite steps not done: review-script` | 先 `state done review-script`；`speech.txt` 可以先写，状态只能按顺序推 |
 | 5–8 字短句的音色分数反复不收敛 | 短句的音色指纹本身不稳（5 个字只够提一点点特征），5 个 take 后按实测分布调 `--min-timbre`（如 0.73）并写进报告，不要无限重做 |
-| 首次 `verify` 报 video 比 audio 长 / 短超过 0.5s | 多半是拿旧 `timeline.json` / 旧 `full.wav` 拼的，重跑一次 `$HV compose <slug>` 就能对齐；重跑仍差才去查时间轴 |
 | `asr --only` 跑完之后 `asr.json` 的 `accepted` 空了 | 该命令会重写整份 `asr.json`。重跑一次 `--accept` 把之前的句号补回来；只要 `asr-retry.json` 是空的就不阻断后续 |
-| `script.md 页数与 slides 不一致` | 补页或删页后重跑 `$HV check script`（仅限 agent 自己写的稿；审核后不再校验） |
-| 脚本念着别扭、有语病 | `check script` 查不出来；回 §2 的通顺检查逐段重读，改完连带重做 `speech.txt` → `pages` → `speech.tts.txt` |
-| `speech.txt 段落数与 script.md 不一致` | 按页重新分句，重跑 `$HV pages` |
-| `compose` 报 `page turn ... has only 400ms of silence` | `slides/pages.json` 与 `voice/timeline.json` 不同步（通常是先 `tts` 后重跑 `pages`）。重跑 `$HV pages` → `$HV tts`（不加 `--force`，只重拼接）→ `$HV compose`；别用 `--flip-gain` 压低音效糊过去 |
-| `ffmpeg 合成失败` | 看 stderr；多半是图片路径或 concat 列表 |
+| `script.md` 某章节缺少正文/出现空段 | 回 §2 补齐该 `##` 标题下的正文（仅限 agent 自己写的稿；审核后不再改动） |
+| 脚本念着别扭、有语病 | 自动校验查不出来；回 §2 的通顺检查逐段重读，改完连带重做 `speech.txt` → `speech.tts.txt` |
+| `speech.txt 段落数与 script.md 不一致` | 按 `##` 章节重新分句对齐，再重做 `speech.tts.txt` |
+| `ffmpeg 合成失败` | 看 stderr；多半是 `motion` 中间帧或音频路径问题 |
 | `motion.html has N .shot but the timeline defines M shots` | `shots.json` 的镜头数与 `motion.html` 里 `SCENES` 的条数不一致，对齐后再跑 |
-| `page does not expose window.__hv` | `motion.html` 不是从 `$SKILL/template/motion-scene.html` 复制的，或里面的 `<script>` 被删了；重拷模板 |
+| `page does not expose window.__hv` | `motion.html` 不是从 `$SKILL/template/motion-dark.html` 复制的，或里面的 `<script>` 被删了；重拷模板 |
 | `shots not rendered yet: [3, 4]` | 上一次只成功了部分镜头；不带 `--only` 重跑（已渲的镜头会跳过）|
 | 改了 `motion.html` 跑 `--only N` 却 `rendered: 0` | `.motion/shot-N.mp4` 已存在时工具认为它是最新的，`--only` 必须配 `--force` 才会重渲 |
 | `tts --only 1,2` 报 `missing synthesis output: sent-0003.wav` | 局部合成的收尾阶段要找未合成句对不上号；全量不带 `--only` 直接跑，或先用 `--only` 只验 GPU 能起来 |
@@ -865,11 +750,12 @@ ffmpeg -hide_banner -nostdin -y -i final.mp4 \
 | `--only 8 --force` 补渲完，成片还是老的 | 单独补渲只更新 `.motion/shot-08.mp4`，还要不带 `--only` 再跑一次 `$HV motion <slug> --out …` 重新拼接（会打印 `rendered: 0`，正常），然后重烧字幕 |
 | `motion` 渲染很慢 | 正常：每帧约 50ms。`--only` 分段渲，或 `--fps 20` 换速度 |
 | `motion` 成片比音轨短 0.4s | `xfade` 的 offset 没把最后一段多渲染的尾巴算进去；检查 `motion.rs` 的 `tail` 是否对所有镜头（含末镜）都生效 |
-| 动态版里出现照片背景、`.side-img`、`data-anim="zoom-in"` | 踩进了已废弃的 `template/motion.html`。删掉重来，用 `§11.3` 的 `motion-scene.html` 重写那个镜头（`figure` 的 `.figbox` 是允许的，那是原文配图） |
-| 旁白在念曲线/时序图，画面只有数字条或行表 | 缺 `figure` 镜头：原文有数据图表、时序图、架构图就必须单独成镜放原图（一镜一图 + 图注口径 + `marks` 橙框按句亮） |
+| 动态版里出现照片背景、`.side-img`、`data-anim="zoom-in"` | 踩进了已废弃的 `template/motion.html`。删掉重来，用 `§11.3` 的 `motion-dark.html` 的暗色风格重写那个镜头 |
+| 旁白在念曲线/时序图，画面只有数字条或行表 | 缺图片窗口镜头：原文有数据图表、时序图、架构图就必须单独成镜放原图（一镜一图 + 图注口径 + 橙框按句亮） |
 | 同一份 `motion.html` 渲两次画面不一样 | 模板里混进了读时钟的动画（`@keyframes` / `transition` / `rAF` / `Date.now` / `Math.random`），改回只用 `t` 与 `cues` 计算 |
 | 烧字幕时 ffmpeg 前台卡住不动 | 不是转码慢：缺 `-nostdin` 时 ffmpeg 卡在等 stdin。加 `-nostdin` 并丢 `background_bash` 重跑；同样命令后台几十秒完成 |
 | 字幕里出现「冒号冒号」「点 rs」「下划线」这类口语读法 | `speech.txt` 混进了 TTS 读法（它是字幕源，应写符号原样）。按 §11.5 的「字幕改字不用重跑语音」流程重做，`voice/full.wav` 不动 |
+| `speech.tts.txt` 里出现「冒号冒号」 | 双冒号不该读出来：删掉「冒号冒号」，改成空格分隔（`mem::transmute` → `mem transmute`）；`check tts-text` 后重合成涉及的那几句 |
 | 烧字幕字号/边距离谱（巨大或贴角） | SRT 直接进 `subtitles` 滤镜时按 384×288 默认 PlayRes 缩放，`force_style` 数值失真。走 `final.srt` → `final.ass` 转换，显式写 `PlayResX: 1920` / `PlayResY: 1080` |
 | 烧字幕后文件怒张两三倍 | `-crf` 降得太低（如 18）。源已是 crf 20 编的，再降只涨体积不提画质；烧字幕一律用 `-crf 21` |
 | 烧出来的字幕字体不对 | 日志查 `fontselect` 行；确认 `fontsdir=fonts` 指向含 `NotoSansCJK-VF.otf.ttc` 的目录，family 名用 `Noto Sans CJK SC` |
