@@ -63,7 +63,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#05070c;
 .note{position:absolute;left:100px;bottom:118px;font:500 22px/1.4 "Noto Sans CJK SC",sans-serif;color:var(--dim)}
 .card{position:absolute;border-radius:18px;overflow:hidden;background:var(--card);
   border:1px solid var(--line);box-shadow:0 30px 80px rgba(0,0,0,.65)}
-.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card img{width:100%;height:100%;object-fit:contain;display:block}
 .card .tag{position:absolute;left:18px;top:16px;font:600 17px/1 "Noto Sans Mono CJK SC",monospace;letter-spacing:.1em;
   color:#fff;background:rgba(255,90,31,.92);padding:9px 13px;border-radius:8px}
 .card .cap{position:absolute;left:20px;right:20px;bottom:16px;display:flex;align-items:baseline;gap:12px}
@@ -79,7 +79,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#05070c;
 .winbar i:nth-child(2){background:#ffbd2e}.winbar i:nth-child(3){background:#27c93f}
 .winbar span{margin-left:14px;font:500 15px/1 "Noto Sans Mono CJK SC",monospace;color:#8b95a7;letter-spacing:.06em}
 .chartclip{position:absolute;left:0;right:0;top:46px;bottom:0;overflow:hidden;background:#fff}
-.chartclip img{width:100%;height:100%;object-fit:cover;display:block}
+.chartclip img{width:100%;height:100%;object-fit:contain;display:block}
 .codecard{position:absolute;left:100px;top:330px;width:960px;height:560px}
 .codecard pre{margin:0;padding:24px 26px;font:500 24px/1.44 "Noto Sans Mono CJK SC",monospace;color:#d6dbe6;white-space:pre;overflow:hidden}
 .codecard .code-line{display:block;opacity:0}
@@ -148,7 +148,7 @@ const SCENES = [
         el('photo').style.opacity = seg(t, c(0) + 0.3, c(0) + 0.6).toFixed(3);
         el('photo').style.transform = `perspective(1400px) rotateY(${lerp(-16, 0, p)}deg) translateX(${lerp(80, 0, p)}px) scale(${lerp(.9, 1, p)})`;
         const img = el('photo').querySelector('img');
-        if (img) img.style.transform = `scale(${lerp(1.12, 1.02, easeOut(seg(t, c(0) + 0.3, dur)))})`;
+        if (img) img.style.transform = `scale(${lerp(0.95, 1, easeOut(seg(t, c(0) + 0.3, dur)))})`;
       }
       const h = root.querySelector('.h2');
       if (h) h.style.transform = `translateY(${lerp(20, 0, easeOut(seg(t, 0.1, 0.8)))}px)`;

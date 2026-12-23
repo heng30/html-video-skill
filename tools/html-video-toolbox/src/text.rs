@@ -55,7 +55,7 @@ pub fn visual_len(text: &str) -> f64 {
 
 /// 语速单位：一个汉字 = 1，一个英文单词 = 1。
 /// 逐字符数会把 `VoidZero` 当成 8 个字，带英文标识符的句子因此被判成语速异常，
-/// `tts` 反复重合成、`verify` 报一串假警告。
+/// `tts` 反复重合成、体检报一串假警告。
 pub fn speech_units(text: &str) -> f64 {
     let mut units = 0.0;
     let mut in_word = false;
@@ -112,20 +112,6 @@ pub fn write_json(path: &Path, value: &Value) -> Result<()> {
     std::fs::write(path, text + "\n").with_context(|| format!("cannot write {}", path.display()))
 }
 
-/// slides/slide-XX.png 的数量。
-pub fn count_slides(root: &Path) -> usize {
-    std::fs::read_dir(root.join("slides"))
-        .map(|entries| {
-            entries
-                .filter_map(|entry| entry.ok())
-                .filter(|entry| {
-                    let name = entry.file_name().to_string_lossy().to_string();
-                    name.starts_with("slide-") && name.ends_with(".png")
-                })
-                .count()
-        })
-        .unwrap_or(0)
-}
 
 #[cfg(test)]
 mod tests {

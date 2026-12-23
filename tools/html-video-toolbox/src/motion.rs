@@ -10,12 +10,11 @@ mod ffmpeg;
 mod qa;
 mod settings;
 
-use crate::screenshot::{TempProfile, chrome_config, find_chrome};
 use crate::text::{print_json, read_json};
 use anyhow::{Context, Result, anyhow, bail};
 use chromiumoxide::{
     Page,
-    browser::Browser,
+    browser::{Browser, BrowserConfig},
     cdp::browser_protocol::{
         emulation::SetDeviceMetricsOverrideParams,
         page::{CaptureScreenshotFormat, CaptureScreenshotParams, Viewport},
@@ -35,13 +34,100 @@ use settings::Settings;
 
 const WIDTH: i64 = 1920;
 const HEIGHT: i64 = 1080;
-/// 与 compose 一致：画面在首句开口前 200ms 切入。
+/// 画面在首句开口前 200ms 切入。
 const SHOT_LEAD_MS: i64 = 200;
 /// 单镜头编码与整片拼接的超时基准（秒），按帧数再放大。
 const SHOT_TIMEOUT: u64 = 600;
 const CONCAT_TIMEOUT: u64 = 900;
 /// 预览取每镜头这两个进度点出图；两点画面一致说明这个镜头没有运动。
 const PREVIEW_FRACTIONS: [f64; 2] = [0.25, 0.7];
+
+struct TempProfile(PathBuf);
+
+impl TempProfile {
+    fn new() -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        Self(std::env::temp_dir().join(format!(
+            "html-video-motion-{}-{nanos}",
+            std::process::id()
+        )))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempProfile {
+    fn drop(&mut self) {
+        // Chromium 退出时会重建 profile 目录，删到它不再出现为止。
+        for _ in 0..40 {
+            if !self.0.exists() {
+                return;
+            }
+            let _ = std::fs::remove_dir_all(&self.0);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn find_chrome(cli: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(path) = cli {
+        if !path.is_file() {
+            bail!("Chromium not found: {}", path.display());
+        }
+        return Ok(path);
+    }
+    let candidates = [
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/brave",
+        "/usr/bin/brave-browser",
+        "/opt/brave.com/brave/brave-browser",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ];
+    if let Some(path) = candidates.iter().map(PathBuf::from).find(|p| p.is_file()) {
+        return Ok(path);
+    }
+    for dir in ["/nix/store", "/snap/bin"] {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.contains("chrom") {
+                let path = if dir == "/snap/bin" {
+                    entry.path()
+                } else {
+                    entry.path().join("chrome-linux/chrome")
+                };
+                if path.is_file() {
+                    return Ok(path);
+                }
+            }
+        }
+    }
+    bail!("no Chromium/Chrome found, set --chrome-path or CHROME_PATH")
+}
+
+fn chrome_config(chrome: PathBuf, profile: &Path) -> Result<BrowserConfig> {
+    BrowserConfig::builder()
+        .chrome_executable(chrome)
+        .user_data_dir(profile)
+        .arg("--no-sandbox")
+        .arg("--disable-gpu")
+        .arg("--disable-dev-shm-usage")
+        .arg("--hide-scrollbars")
+        .window_size(1920, 3840)
+        .build()
+        .map_err(|e| anyhow!("invalid Chromium config: {e}"))
+}
 
 /// 进入某个镜头的转场：`shots.json` 里可逐镜头覆盖，没写就落到命令行那份。
 struct Step {
@@ -126,25 +212,15 @@ fn parse_range(range: &str, total: usize) -> Result<Vec<usize>> {
     Ok(indexes)
 }
 
-/// 镜头区间表：`shots.json` 优先，没有就退回 `slides/pages.json`（两者同构）。
 fn read_ranges(root: &Path) -> Result<Vec<Value>> {
-    let shots = root.join("shots.json");
-    let path = if shots.exists() {
-        shots
-    } else {
-        root.join("slides/pages.json")
-    };
+    let path = root.join("shots.json");
     let data = read_json(&path).with_context(|| {
         format!(
             "cannot read {} (write shots.json: {{\"shots\":[{{\"from\":1,\"to\":2}},...]}})",
             path.display()
         )
     })?;
-    Ok(data["shots"]
-        .as_array()
-        .or_else(|| data["pages"].as_array())
-        .cloned()
-        .unwrap_or_default())
+    Ok(data["shots"].as_array().cloned().unwrap_or_default())
 }
 
 /// seek 后连等两帧再截，避免截到 settle 之前的画面。

@@ -4,17 +4,14 @@ use clap::Subcommand;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-pub const STEPS: [&str; 11] = [
+pub const STEPS: [&str; 8] = [
     "fetch",
-    "slides",
     "script",
     "review-script",
     "speech",
     "review-speech",
     "tts-text",
     "tts",
-    "compose",
-    "verify",
     "motion",
 ];
 
@@ -31,12 +28,10 @@ pub enum Command {
 fn required(step: &str) -> &'static [&'static str] {
     match step {
         "fetch" => &["url", "article.md", "title.md"],
-        "slides" => &["slides", "covers"],
         "script" => &["script.md"],
-        "speech" => &["speech.txt", "slides/pages.json"],
+        "speech" => &["speech.txt"],
         "tts-text" => &["speech.tts.txt"],
         "tts" => &["voice/full.wav", "subs/final.srt"],
-        "compose" => &["final.mp4", "final.srt"],
         "motion" => &["shots.json", "motion.html", "final-dyn.mp4"],
         _ => &[],
     }
@@ -45,15 +40,12 @@ fn required(step: &str) -> &'static [&'static str] {
 fn hint(step: &str) -> Option<&'static str> {
     Some(match step {
         "fetch" => "fetch article text and images, write url / article.md / title.md",
-        "slides" => "build index.html + cover.html, run screenshot for slides and --covers",
-        "script" => "write script.md page by page against slides, then run check script",
+        "script" => "write script.md section by section",
         "review-script" => "after manually reviewing script.md, run state done <dir> review-script",
-        "speech" => "split script.md into sentences as speech.txt, then run pages and check speech",
+        "speech" => "split script.md into sentences as speech.txt, then run check speech",
         "review-speech" => "after manually reviewing speech.txt, run state done <dir> review-speech",
         "tts-text" => "generate speech.tts.txt (digits to Chinese), then run check tts-text",
         "tts" => "run tts to synthesize audio and subtitles",
-        "compose" => "run compose to build the video",
-        "verify" => "run verify for acceptance",
         "motion" => "write shots.json + motion.html, run motion, then burn final.ass into final-dyn.mp4",
         _ => return None,
     })
@@ -96,7 +88,7 @@ pub fn status(root: &Path) -> Result<Value> {
         .collect();
     let paused = match next {
         Some("review-script") => {
-            Some("waiting for manual review of script.md (one paragraph per page); after confirmation run state done <dir> review-script")
+            Some("waiting for manual review of script.md (one paragraph per section); after confirmation run state done <dir> review-script")
         }
         Some("review-speech") => {
             Some("waiting for manual review of speech.txt (sentences); after confirmation run state done <dir> review-speech")

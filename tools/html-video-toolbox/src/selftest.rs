@@ -29,11 +29,6 @@ pub fn run() -> Result<()> {
     write(&root, "url", "https://example.com\n")?;
     write(&root, "article.md", "First sentence.\n\nSecond sentence.\n")?;
     write(&root, "title.md", "Title\n")?;
-    write(&root, "slides/slide-01.png", "")?;
-    write(&root, "slides/slide-02.png", "")?;
-    write(&root, "covers/cover-16x9.png", "")?;
-    write(&root, "covers/cover-4x3.png", "")?;
-    write(&root, "covers/cover-3x4.png", "")?;
     write(
         &root,
         "script.md",
@@ -49,18 +44,6 @@ pub fn run() -> Result<()> {
         &crate::check::evaluate("tts-text", &root),
         true,
     )?;
-    checks += 1;
-
-    let pages = crate::pages::build(&root)?;
-    expect("pages", &pages, true)?;
-    if pages["pages"] != json!(2) || pages["sentences"] != json!(2) {
-        bail!("selftest failed [pages] wrong page or sentence count: {pages}");
-    }
-    checks += 1;
-    let written = crate::text::read_json(&root.join("slides/pages.json"))?;
-    if written["pages"][1]["from"] != json!(2) || written["pages"][1]["to"] != json!(2) {
-        bail!("selftest failed [pages.json] wrong sentence ranges: {written}");
-    }
     checks += 1;
 
     // 改字后必须拼不回原文
@@ -93,7 +76,7 @@ pub fn run() -> Result<()> {
     checks += 1;
     write(&root, "speech.txt", "First sentence.\n\nSecond sentence.\n")?;
 
-    // 分句校验：script 页数与 slides 一致
+    // 分句校验：每个 ## 标题下都有正文
     expect("script ok", &crate::check::evaluate("script", &root), true)?;
     checks += 1;
 
@@ -103,16 +86,16 @@ pub fn run() -> Result<()> {
         bail!("selftest failed [state] next should be fetch: {status}");
     }
     crate::state::mark_done(&root, "fetch")?;
-    if crate::state::mark_done(&root, "script").is_ok() {
+    if crate::state::mark_done(&root, "speech").is_ok() {
         bail!("selftest failed [state] skipping done should be rejected");
     }
-    let status = crate::state::mark_done(&root, "slides")?;
-    if status["next"] != json!("script") {
-        bail!("selftest failed [state] next should be script: {status}");
+    let status = crate::state::mark_done(&root, "script")?;
+    if status["next"] != json!("review-script") {
+        bail!("selftest failed [state] next should be review-script: {status}");
     }
     checks += 1;
-    let reset = crate::state::reset(&root, Some("slides"))?;
-    if reset["next"] != json!("slides") {
+    let reset = crate::state::reset(&root, Some("script"))?;
+    if reset["next"] != json!("script") {
         bail!("selftest failed [state reset]: {reset}");
     }
     checks += 1;

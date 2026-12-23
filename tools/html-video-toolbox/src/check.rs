@@ -46,7 +46,6 @@ pub fn read_script(path: &Path) -> Vec<(String, String)> {
 
 fn check_script(root: &Path) -> Value {
     let pages = read_script(&root.join("script.md"));
-    let slides = text::count_slides(root);
     let empty: Vec<&str> = pages
         .iter()
         .filter(|(_, body)| body.is_empty())
@@ -56,11 +55,10 @@ fn check_script(root: &Path) -> Value {
         .iter()
         .max_by_key(|(_, body)| body.chars().count())
         .map(|(title, body)| json!({ "title": title, "chars": body.chars().count() }));
-    let ok = !pages.is_empty() && empty.is_empty() && pages.len() == slides;
+    let ok = !pages.is_empty() && empty.is_empty();
     json!({
         "ok": ok,
         "pages": pages.len(),
-        "slides": slides,
         "empty": empty,
         "longest": longest,
     })

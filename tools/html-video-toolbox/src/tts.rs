@@ -8,8 +8,6 @@ use voxcpm_rs::{GenerateOptions, Prompt, PromptAudio, VoxCPM};
 const SAMPLE_RATE: u32 = 48_000;
 const SENTENCE_GAP_MS: u64 = 250;
 const PARAGRAPH_GAP_MS: u64 = 400;
-/// 页间静默：至少要放得下 compose 叠的翻页音效（0.55s），再给切页留点余量。
-const PAGE_GAP_MS: u64 = 800;
 /// 阈值压到 -50dB：模型收尾的残响在 -45dB 上下，用 -40dB 会被当成静音整段删掉，
 /// 句子末尾就变成硬切。尾部再留 0.2s，让最后一个音节的拖尾自然收住。
 const TRIM_FILTER: &str = "silenceremove=start_periods=1:start_silence=0.05:start_threshold=-50dB,\
@@ -558,27 +556,6 @@ fn timestamp(ms: u64) -> String {
     format!("{hours:02}:{minutes:02}:{seconds:02},{millis:03}")
 }
 
-/// 每页第一句的编号（除首页），页间静默按它加长。
-fn page_start_indexes(root: &Path) -> Vec<usize> {
-    let path = root.join("slides/pages.json");
-    if !path.is_file() {
-        return Vec::new();
-    }
-    let Ok(data) = read_json(&path) else {
-        return Vec::new();
-    };
-    data["pages"]
-        .as_array()
-        .map(|pages| {
-            pages
-                .iter()
-                .skip(1)
-                .filter_map(|page| page["from"].as_u64().map(|from| from as usize))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 pub fn audit(args: AuditArgs) -> Result<()> {
     let root = args
         .dir
@@ -775,7 +752,6 @@ pub fn run(args: Args) -> Result<()> {
         writer.write_sample(0i16)?;
     }
     let mut cursor: u64 = lead_frames;
-    let page_starts = page_start_indexes(&root);
     let ms = |frames: u64| (frames as f64 * 1000.0 / SAMPLE_RATE as f64).round() as u64;
     let quality_of = |index: usize| -> Option<&Value> {
         entries.iter().find(|entry| entry["index"] == json!(index))
@@ -800,8 +776,6 @@ pub fn run(args: Args) -> Result<()> {
         let last = pos + 1 == source.len();
         let gap_ms = if last {
             0
-        } else if page_starts.contains(&source[pos + 1].index) {
-            PAGE_GAP_MS
         } else if source[pos + 1].paragraph != src.paragraph {
             PARAGRAPH_GAP_MS
         } else {
