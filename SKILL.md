@@ -57,7 +57,7 @@ disable-model-invocation: true
 ├── subs/final.srt         # tts 产出的字幕
 ├── final.srt              # 烧字幕用的 SRT（来自 subs/final.srt）
 ├── final.ass              # 烧字幕用的带样式 ASS（白字黑描边）
-├── motion.html            # 动效版画面（独立重新设计）
+├── motion.html            # 动效版画面（从 template/motion-paper.html 复制并替换数据）
 ├── shots.json             # 动态镜头表：{"shots":[{"from":1,"to":2},…]}，与 SCENES 一一对应
 ├── shots/                 # 仅在动效版确实要外部素材时才建（默认不建）
 ├── .motion/               # motion 的逐镜头中间产物 shot-01.mp4 …（可删，删了会重渲）
@@ -92,7 +92,7 @@ ls $HV
 
 - 截图后端是 headless Chromium，用 `CHROME_PATH` 或 `--chrome-path` 指定；找不到会直接报错，**不要再退回 firefox / playwright 截图**。没有浏览器就先装，或者让用户提供路径。
   **`command -v chromium` 有输出不代表工具找得到**：nix profile 之类的自建路径下，工具按固定名字找不到，要显式 `export CHROME_PATH=$(command -v chromium)` 再跑 `screenshot` / `motion`。
-- 字体：`$SKILL/assets/fonts/` 内置 Noto Sans CJK SC / Mono / Serif，复制到 `<slug>/fonts/` 供 `motion.html` 与烧字幕（`fontsdir=fonts`）使用；缺失时回落系统字体，不阻断画面但会影响版式。
+- 字体：`$SKILL/assets/fonts/` 内置 Noto Serif CJK SC / Noto Sans CJK SC / Noto Sans Mono CJK SC，复制到 `<slug>/fonts/` 供 `motion.html` 与烧字幕（`fontsdir=fonts`）使用；缺失时回落系统字体，不阻断画面但会影响版式。
 - 音色：`$SKILL/assets/cloned-voice.wav` 必须存在，**缺失就停**，提示用户补充后继续。
   `assets/cloned-voice.txt` 是它的转录，`tts --voice-text` 会把它和参考音频一起当条件用（每一句都带）；不给就只剩纯音色克隆。
   换音色直接换这个文件（或 `--voice` 指到别处），静音裁剪与响度对齐由 `tts` 每次开跑自动做。
@@ -522,9 +522,11 @@ EOF
 
 **画面完全重新设计，不是幻灯片加 Ken Burns。** 不沿用任何幻灯片模板的版心与字号（本流程不生成 `index.html` / slides / covers）。
 
-**动效版一律用 `template/motion-dark.html` 的暗色动效风格画出来：深色舞台 + 橙/青/黄高亮 + 图形/图像动画 + 粒子背景。**（用户确认的定稿方向：暗色版本，见 `demo.html` 样例。）画面不能只堆文字：**每个镜头都必须有真正的图形/图像动画在表达台词，禁止整镜只有标题或卡片的淡入、上移；文字淡入/位移不算动效。** 至少一个视觉元素要随时间改变形态或内容（曲线生长、柱条伸缩、节点连线、图片擦入/平移/缩放、SVG 路径绘制、Canvas 图形动画等），文字只做标题与标签。**必须联网搜索并下载素材丰富画面**：每个镜头都要主动去网上找可核实的图片素材（品牌 logo、产品图、界面截图、示意图、历史照片、仓库卡片、插画等），下载到 `<slug>/assets/`（或 `demo-assets/`）并用相对路径引用，用图片/图形做叙事主角，不要全程只有文字和纯色块；原文没有配图时也要主动搜。每个没有原文配图的镜头至少补 1 张联网图片素材（卡片/照片窗口/图标拼贴都算），整片至少下载 8 张外部素材；只找到 SVG 图标时可以组合成图标拼贴，但不能整镜只有文字。**禁止底部进度条**（底部留给烧录字幕）；禁止把照片铺满屏当背景；原文配图、历史照片、截图走有边框的图片卡（一镜一图）。
+**动效版一律用 `template/motion-paper.html` 的纸面拼贴风格画出来：深绿黑板 / 木桌 / 米色纸张 / 牛皮纸笔记本 / 白边相纸 + 衬线中文 + 等宽英文标签 + 红笔手绘圈注（圆圈、下划线、勾、箭头、便签）。** 视觉参考 `test/test.mp4`：粉笔板与木桌交替，纸卡用轻微旋转和投影叠放，便签、回形针、铅笔作点缀，重点词句用红笔圈画，原文示意图与照片走纸面图卡/相纸卡。**禁止整镜只有标题/卡片的淡入上移**：每个镜头都必须有随台词推进的图形或图像变化（图表描线、红圈画出、卡片滑入、便签盖章、条形成长、数字计数、照片缓推、局部放大等）。**禁止底部进度条**（底部 y>900 留给烧录字幕）；**禁止把照片铺满屏当背景**；**不要暗色霓虹/发光/粒子/二进制雨/橙蓝光带**（那是已废弃的旧暗色模板）。
 
-**原文自带的数据图表、时序图、架构图是证据，要原样进画面。** 用户的原话：「如果原文有配图，生成 `final-dyn.mp4` 时就应该添加到视频中，否则很多解说都不直观」——讲「16 并发四成二、32 并发四成五」「中间那条绿线」时只放数字条，观众接不上。原文图表走图片窗口镜头（§11.3），一镜一图、擦入显示、图注写口径，关键位置可叠橙框。评分表这类结构化的表可以重画；旧的 `template/motion.html` 与白底 `template/motion-scene.html` 都已废弃，见 §11.4。
+**原文自带的数据图表、示意图、架构图、截图是证据，要原样进画面。** 用户的原话：「如果原文有配图，生成 `final-dyn.mp4` 时就应该添加到视频中，否则很多解说都不直观」——原文图表放进纸面图卡（`.figwrap` / `.figbox`），一镜一图、原图完整显示（`object-fit:contain`，不裁切），图注写口径与来源；关键位置可叠红笔圈注/下划线；数字与原文逐格对照，不许编数。
+
+**必须联网找真实素材补相纸卡与标志**：品牌 logo、产品图、界面截图、历史照片、仓库卡片等，下载到 `<slug>/assets/` 并用相对路径引用（GitHub OpenGraph 仓库卡片 `https://opengraph.githubassets.com/1/<owner>/<repo>`、Wikimedia Commons API、官方品牌页等，可走 §0 的 socks5 代理）。每个没有原文配图的镜头至少补 1 张外部素材（logo、照片、仓库卡片都算），整片至少 4 张；只使用可核实素材，不编造内容，下载失败就换镜像或来源，不能退回纯文字镜头。
 
 ### 11.1 分镜
 
@@ -546,25 +548,32 @@ EOF
 
 `from`/`to` 是 `speech.txt` 的句子序号，必须从 1 连续覆盖到末句，工具会校验。时长**不写**：由 `voice/timeline.json` 的句子时间反推，切镜头点 = 该镜头首句开口前 200ms，所以删掉了「手工填时长导致音画不同步」这个错误源。
 
-### 11.2 画面：暗色图形动画为主，配图与图标作证
+### 11.2 画面：纸面拼贴，手绘圈注
 
-一个镜头只讲一件事，画面从 §11.3 的暗色动效风格里选：hero 大字 + 齿轮/环、图片卡时间轴、图表窗口、雷达/条形图、肖像 + 时间轴、代码窗口 + 输出截图、卡片轮播、粒子收尾。允许自由组合 SVG/CSS/Canvas 图形，不要照搬静态幻灯片。
+一个镜头只讲一件事，从 §11.3 的纸面拼贴语言里选：黑板手写要点 + 圈注、木桌上的笔记本 + 相纸、图卡 + 便签、编号清单卡、文档页高亮、数据卡 + 条形对比、结尾牛皮纸封套 + 仓库卡片。允许自由组合 CSS/SVG 图形，但保持纸感与手绘感。
 
-- **图像叙事，不要文字动画凑数。** 能画成示意图、对比图、数据图、流程图、截图或照片的，就把图像/图标/图表做进画面，用擦入、平移、缩放、高亮、描框、逐段展开、局部放大等动画驱动；禁止整镜只做文字淡入和位移动效。每镜至少 1 个图像/图形动画元素（原文图表窗口、下载素材图片卡、SVG 绘制动画、Canvas 图形动画都算），文字淡入/位移不算。
-- **原文的数据图、时序图、架构图、截图进图片窗口镜头。** 一镜一图、铺满正文区，原图原样显示（可擦入），图注写口径；数字与原文逐格对照，不许编数。
-- **历史照片/原文配图做有边框的图片卡**：深色卡片 + 圆角 + 阴影/高光扫过 + 图片内轻微缓推（scale 0.95→1.0，不得超过 1），不做满屏背景。
-- **素材必须联网找**：用 `web_search` / `fetch_content` / 直接抓取，下载品牌 logo、产品图、界面截图、示意插画、历史照片等（Simple Icons CDN、GitHub OpenGraph 仓库卡片 `https://opengraph.githubassets.com/1/<owner>/<repo>`、Wikimedia API、官方产品页等），存到 `<slug>/assets/` 或 `demo-assets/`，HTML 里用相对路径引用；图标/图片不只做配角，可以用来做轮播、对比卡、拼贴推近等主视觉。只使用可核实的素材，不编造内容。下载失败时换镜像或换素材来源，不能退回到纯文字画面。
-- **文字只做标题、标签与数据**：标题 ≤ 2 行，一镜 2–4 个视觉元素；不要整屏只放 8–10 行字。次要句子交给旁白和字幕。
-- **语义要对得上**：时间上用时间轴、比例用条形图/雷达图、前后对比用轮播/卡片、代码用代码窗口、收尾用粒子/同心环。
+- **每个镜头至少 1 个图形/图像动画元素**（图表原图、纸卡滑入、红圈描出、条形成长、数字计数、相纸缓推都算）；文字淡入/位移不算。至少一个元素在第 1 句开口（cue 0）就出现并持续变化；禁止只有标题长时间空着。
+- **原文图表与截图**进纸面图卡：一镜一图、原图 `object-fit:contain` 完整显示（可轻微缩放 0.95→1.0，不许 >1 避免裁切）；图注写「原文示意图：…」或口径；可在 `.figwrap` 上叠 `<svg class="overlay" viewBox="同原图">` 画红圈/下划线，坐标也对得上。评分表这类结构化表可重画，逐格核对原文的 ✓ / △ / ✕ 与总分。
+- **照片/logo/仓库卡片**做白边相纸卡（`.photo` + 半透明胶带 `.tape`），轻微旋转与投影，图片容器内缓推（scale ≤1）或滑入；不做满屏背景。
+- **红笔圈注是主语言**：重点词用红圈/下划线/箭头/勾；红迹用 SVG 路径描出（`.redraw` / `.draw`，形状带 `pathLength="1"`，由 `drawStrokes(el, p)` 按进度显示），不要只把整块颜色淡入。
+- **文字只做标题、标签与数据**：标题 ≤ 2 行，一镜 2–4 个视觉元素；不要整屏只放 8–10 行字，次要句子交给旁白和字幕。
+- **语义要对得上**：时间用清单/时间轴、体积对比用面积方块或条形、流程用步骤卡、文档用扫描页 + 高亮、收尾用牛皮纸封套/仓库卡片。
 - 镜头里的动画全部由 `t` / `cues` 计算，禁止 `@keyframes` / `transition` / `rAF` / `Date.now` / `Math.random`。
 
 ### 11.3 场景模板（动效版只用这一个）
 
-`template/motion-dark.html`：深色舞台 + 橙/青/黄高亮 + Canvas 粒子/二进制雨，全部动效由 `seek(t)` 驱动。模板里自带 `.kick` / `.h2` / `.card` / `.window` / `.codecard` / `.tl-list` / `.bar-row` / `.gridcards` 等暗色样式和 `window.__hv` 契约；`SCENES` 里每个镜头写 `{ html, paint(root, t, cues, dur) }` 即可。
-`template/motion.html`、`template/motion-scene.html` 已废弃，别再复制它们（§11.4）。
+`template/motion-paper.html`：纸面拼贴语言 + 环境光/浮尘 + 慢速镜头推近，全部动效由 `seek(t)` 驱动。模板自带 `window.__hv` 契约与这些类：
+
+- 台面 `surface`：`board`（深绿黑板）、`desk`（木桌）、`paper`（整页米纸）、`dark`（深绿数据底）、`scan`（扫描文档底）
+- 纸面与卡片：`.sheet`（加 `.frame` 双线框 / `.graph` 方格纸 / `.kraft` 牛皮纸 / `.dark` / `.scan`）、`.sticky` 芥末便签、`.photo` + `.tape` 相纸卡、`.figwrap` + `.overlay` 原文图卡、`.perf` 洞洞打孔条、`.doc` + `.hl` 文档高亮、`.tag` 红框标签、`.chip` 小标签
+- 文字：`.kicker` 红色等宽小标、`.title` 衬线大标题（深底加 `.on-dark`）、`.sub`、`.hand` 红笔手写体、`.num` 等宽大数字、`.rule` 横线、`c-red` / `c-teal` / `c-must` / `dim`
+- 手绘与装饰：`.redraw` / `.draw` 红笔描边（svg 或形状上直接加，配 `drawStrokes`）、`.checkmark` / `.crossmark`、`.paperclip`、`.pencil`
+- 工具函数：`seg(t,a,b)`、`clamp`、`easeOut`、`easeInOut`、`easeBack`、`lerp`、`place(el, {x,y,rot,s,op})`、`drawStrokes(el, p)`；`defaultPaint` 可直接用 `data-cue` / `data-anim="rise|drop|left|right|stamp|draw|type"` 驱动通用元素
+
+`SCENES` 里每个镜头写 `{ surface, html, paint(root, t, cues, dur) }`；`html` 最外层必须包 `<div class="scene">`（整镜慢推由 `seek` 对该层做）。模板里已用两镜示例演示结构；按本片台词替换 `TL` / `SHOTS` / `SCENES`。
 
 ```bash
-cp $SKILL/template/motion-dark.html <slug>/motion.html
+cp $SKILL/template/motion-paper.html <slug>/motion.html
 cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生成 ass → 烧字幕
 ```
 
@@ -572,33 +581,27 @@ cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生�
 
 1. `TL`：抄 `voice/timeline.json` 里每句的 `start_ms`
 2. `SHOTS`：句子区间，必须从 1 连续覆盖到末句（与 `shots.json` 一致）
-3. `SCENES`：一个镜头一条，`{ html: 画面结构, paint(root, t, cues, dur): 逐帧动效 }`；元素出场用 `cues[k]`（本镜头第 k+1 句真实开口秒数），禁止写死秒数
+3. `SCENES`：一个镜头一条，`{ surface, html: 画面结构, paint(root, t, cues, dur): 逐帧动效 }`；元素出场用 `cues[k]`（本镜头第 k+1 句真实开口秒数），禁止写死秒数
 
 这套模板特有的坑（都踩过）：
 
-- **不画底部进度条**：底部 y>900 要留给烧录字幕；模板只保留顶部 HUD（可选），正文、卡片、图表都不进 y>900 的字幕带。
-- **不要上下扫描光条**：开场或任何镜头不要画橙色上下扫描线/光带（`a-scan` 一类元素）；**背景也不要斜向橙蓝光带**（从左上角扫到右下角的渐变条）。暗场流动用粒子、二进制雨、缓慢光斑即可。
-- **深色主题**：卡片/面板用 `var(--card)` / `var(--panel)` 与背景区分，文字用 `--ink`，不要出现白底卡片。
-- **字体路径要改。** 模板里写的是 `url("fonts/…")`，复制 `<slug>/motion.html` 时确保 `<slug>/fonts/` 已复制；缺失会回落系统字体、字号和折行全变。
-- **图片与 SVG 图标要能加载**：渲染前确认相对路径与 `images/` / `demo-assets/` / `assets/` 存在。
-- **图片必须完整显示，不得裁切**：原文配图、截图、GitHub 卡片等一律 `object-fit:contain`（`.chartclip img` / `.card img` 默认是 `cover`，会裁掉四边内容，要显式改 `contain`）。图片卡容器是 `overflow:hidden`，在 `img` 上做 `transform: scale(>1)`（例如 `1.16→1.02`）同样会截断画面——缩放动画只能 ≤1（如 `scale(0.95→1.0)`）或不做缩放，想动就动容器/描框/高光/滤镜。`--preview` 时逐张核对图片四边文字、图标是否完整；OG 卡片还要给底部留 `padding-bottom` 给图注，别让 `.cap` 压住图。
-- **不能只动透明度**：每个元素除了 `opacity` 还要有真实的形态变化（路径 `stroke-dashoffset` 生长、柱条 `width/scale`、位移/旋转/缩放、图片缓推/换图、数据数字/点位变化等）；`--preview` 两张静帧要能看出图形或图像内容有变化，不能只是淡入了一半。
-- **镜头开场不能空等**：至少一个图形/图像动画元素在本镜头第 1 句（cue 0）就出现并持续运动；其余元素按台词 cues 分批出现。禁止只有标题长时间空着，后面才集中弹元素；两个元素出场之间隔得久时，已有图形/图片必须有连续变化（点位流动、路径绘制、缓推、计数等）。
-- **卡片轮播**：前后卡片缩小/旋转/半透明，当前卡描橙边；轮播推进按 `cues` 或本地时间驱动，不依赖 CSS 动画。
-- **SVG 描边要从头画**：`stroke-dashoffset` 取负值（`-L * (1 - p)`）；正值是从尾巴往回退。
-- **`window.__hv`** 契约必须在页面脚本里暴露 `count / select / seek / seeked`，`shoot` 工具靠它逐帧 seek；写错就报 `page does not expose window.__hv`。
-- **一个镜头 2–4 个视觉元素**，元素出场间隔 8–15 秒正常；旁白句子不上屏（字幕会重复一遍）。
+- **不画底部进度条**：底部 y>900 要留给烧录字幕；正文、卡片、图表都不进 y>900 的字幕带。
+- **台面与文字颜色配对**：纸面（`.sheet`/`.sticky`/`.photo`）上用 `var(--ink)` 深墨色；`board`/`dark` 台面上的裸文字用浅色（`.on-dark` 或 `#f4eedd`），别把深墨字直接放黑板/深绿底上。
+- **字体路径不能改坏**：模板写 `url("fonts/…")`，复制 `<slug>/motion.html` 时确保 `<slug>/fonts/` 已从 `$SKILL/assets/fonts/` 复制齐全（Serif / Sans / Mono 三个 ttc）；缺字体会回落系统字体，字号和折行全变。
+- **图片必须完整显示，不得裁切**：原文配图、截图、仓库卡片一律 `object-fit:contain`；`.figwrap img` 本身按原比例，`.photo img` 容器内缩放在 `0.92→1` 之间，不要 >1；`.figwrap` 的 `overlay` SVG 的 `viewBox` 必须与图片一致（如 760×340），红圈坐标才叠得准。
+- **原文 SVG/图卡别用 CSS 改宽高比**：`.figwrap` 保持默认块宽，靠外层纸卡 padding 控制大小；字太小的原图（如 760×340 的多标注示意图）要放大到 800px 宽以上再进卡片，避免截图后看不清标注。
+- **红笔描边从无到有**：给 SVG 形状加 `pathLength="1"` 与 `class="redraw"`（或父 svg 加 `class="draw"`），`drawStrokes(el, easeInOut(seg(t,start,end)))` 会在进度 0 时隐藏、1 时画完；直接写死 `stroke-dashoffset` 不随 `t` 变会冻住或全黑。`ellipse` 直接加 `class="redraw"` 也生效（模板 CSS 已覆盖）。
+- **便签/卡片别盖住图注和字幕**：`.sticky` 落在图卡右下或纸卡边缘可以，但不要压住 `.figcap` 文字；所有卡片底边留在 y≤880，`--preview` 时逐张核对。
+- **不能只动透明度**：每个元素除了 `opacity` 还要有真实形态变化（卡片滑入+旋转、红圈 `drawStrokes`、条宽/比例生长、数字计数、照片缓推、便签盖章）；`--preview` 两张静帧要能看出内容/形态在变，不能只是淡入了一半。
+- **镜头开场不能空等**：至少一个纸卡/图像/红圈动画元素在第 1 句（cue 0）就出现并持续运动；其余元素按台词 cues 分批出现。两个元素间隔久时，已有图形/照片必须有连续变化（相纸缓推、圈注继续画、镜头轻推）。
 - **同音字替身不上屏**：`回吊`、`虫新` 这类只活在 `speech.tts.txt`，`motion.html` 只写本字 `回调` / `重新`。
+- **`window.__hv` 契约**必须在页面脚本里暴露 `count / select / seek / seeked`，`motion` 工具靠它逐帧 seek；写错就报 `page does not expose window.__hv`。
+- **一个镜头 2–4 个视觉元素**，元素出场间隔按台词走，8–15 秒正常；旁白句子不上屏（字幕会重复一遍）。
+- **模板自带慢推与环境光**：`seek` 已经对 `.scene` 做小幅推近与平移，并绘制确定性的缓光/浮尘，避免长镜头被 `qa` 判 freeze；自定义 `paint` 不要再动 `.scene` 的 `transform`，也不要加 `@keyframes`/`rAF`。
 
 ### 11.4 旧模板（已废弃，禁止使用）
 
-
-废弃原因：`template/motion.html` 默认每个镜头都铺一张照片；`template/motion-scene.html` 是白底 + 墨黑 + 纯文字构件的旧模板，画面单调。用户已确认改用暗色版（§11.3 的 `motion-dark.html`）：深色舞台、图形与图像动画、原文图表/配图入镜、不铺满屏照片背景、不画底部进度条。
-
-看到 `白底` 页面、`.side-img`、`.scrim`、`data-anim="zoom-in"`、`#ffffff` 卡片这类结构就是踩进了旧模板，回去用 §11.3 的 `motion-dark.html` 重写。
-
-
-
+旧 `template/motion-dark.html`（深色霓虹 + 橙/青/黄高亮 + Canvas 粒子/二进制雨）、`template/motion.html`（每个镜头铺照片）、`template/motion-scene.html`（白底 + 墨黑 + 纯文字构件）全部废弃，已从模板目录移除；看到深色霓虹底、`--orange`/`--cyan` 发光、粒子/二进制雨、底部进度条、满屏照片背景就是踩进了旧模板，删掉重来。
 
 ### 11.5 渲染
 
@@ -625,7 +628,7 @@ $HV motion <slug>             # 再跑全片
 - **改一句台词就要整片重渲**：镜头时长是从句子时间反推的，一句变长变短，后面所有镜头的起止时间都漂，`--only` 能补画面、补不了时间轴。句数变了还要重排 `shots.json` 的 `from`/`to`。
 - 慢到不能忍就降到 `--fps 20`，但在 25fps 编排的运镜上会有轻微顿感。
 
-`motion` 不进 `state` 状态机（它和静态版并行，谁的产物都不该卡住对方）。改 `motion.html` 后重跑 `$HV motion <slug> --force` 即可。
+`motion` 是 `state` 状态机的最后一步（前置 `tts` 已完成）。改 `motion.html` 后重跑 `$HV motion <slug> --force` 即可；无语音试片可加 `--mute`（timeline 仍需存在，只是不挂 `voice/full.wav`）。
 
 **渲完必须逐镜头抽帧自查，不能只看首帧。** 配图加进去之后版式很容易被挤坏，而且都是局部问题：
 
@@ -701,11 +704,11 @@ ffmpeg -hide_banner -nostdin -y -i .motion/final-dyn-nosub.mp4 \
 - 每句合成音频都要过 `$HV asr` 回听校验，并过 `$HV tts-audit` 体检（音色/音高/语速/响度）；重查只带 `--only` 跑出问题的那几句；`voice/asr-retry.json` 非空就不许 `state done tts`。英文标识符转录对不上属 ASR 缺陷，用 `--accept` 划掉，**不重合成、不改中文音译**。
 - `voice/bad/` 里的存档是排错证据，校验通过也不删。
 - 这是粗剪：允许句子偏长、允许停顿不完美，精修交给剪辑器。
-- 动效版统一暗色舞台（深色背景 + 橙/青/黄高亮）：卡片底色用 `var(--card)`，禁止白底卡片；不画底部进度条（底部留给字幕）。
-- 动效版**一个镜头最多 3 个文字元素**（kicker + 标题 + 1–2 行要点；代码块、配图各算一个）。讲稿里次要的句子交给人声和字幕，不上屏；要点超过 2 行就拆镜头，不要往一屏里堆。
-- 动效版画面必须用图形/图像动画表达台词：**禁止整镜只有标题/卡片的淡入上移**；必须上网搜索图片素材（logo、仓库卡片、截图、照片等）下载进 `assets/` 丰富画面，原文配图之外至少补 8 张外部图片素材，没有原文配图的镜头至少 1 张联网素材；`--preview` 两帧必须能看出图形/图像内容变化。
-- 动效版的 `data-cue` **只按台词内容钉，不许为了凑间隔提前**；元素间隔 8–15 秒属于正常，背景粒子/二进制雨一直在动。
-- `motion` 是唯一的最终成片步骤，不是可选项：交付必须齐 `shots.json`、`motion.html`、`final-dyn.mp4`；旧版 `state` 若仍列 `slides` / `compose` / `verify` 是遗留分支，不要为它们补产物。**动效版必须用 `template/motion-dark.html` 的暗色动效风格：深色舞台 + 橙/青/黄高亮 + 图形/图像动画 + Canvas 粒子；不铺满屏照片背景、允许下载 SVG 图标/logo 素材；开场镜头不要橙色上下扫描线，背景不要斜向橙蓝光带**；原文自带的图表/截图/照片走图片窗口或图片卡（一镜一图、数字与原文逐格核对）；每镜 2–4 个视觉元素、不能整屏只有文字；不画底部进度条，正文避开 y>900 的字幕带；禁止同音字替身上屏。渲完必须逐镜头抽帧看图，发现问题用 `--only <镜头> --force` 补渲。
+- 动效版统一纸面拼贴（深绿黑板 / 木桌 / 米色纸张 + 衬线中文 + 等宽标签 + 红笔手绘圈注）：原文图卡与相纸卡完整显示不裁切，不画底部进度条（底部留给字幕），不用暗色霓虹/粒子/二进制雨。
+- 动效版**一个镜头 2–4 个视觉元素**（纸卡、图卡、相纸、便签、清单等），标题 ≤ 2 行；讲稿里次要的句子交给人声和字幕，不把整段旁白搬上屏；元素多了就拆镜头，不要往一屏里堆。
+- 动效版画面必须用图形/图像动画表达台词：**禁止整镜只有标题/卡片的淡入上移**；原文图表原样进纸面图卡（一镜一图、contain、图注写口径、可叠红圈/下划线），其余镜头用联网素材（logo、产品照片、仓库卡片、截图等）做白边相纸卡；没有原文配图的镜头至少补 1 张外部素材、整片至少 4 张；`--preview` 两帧必须能看出图形/图像内容变化。
+- 动效版的 `data-cue` **只按台词内容钉，不许为了凑间隔提前**；元素间隔 8–15 秒属于正常，已有元素/相纸/镜头慢推和环境光一直在动。
+- `motion` 是唯一的最终成片步骤，不是可选项：交付必须齐 `shots.json`、`motion.html`、`final-dyn.mp4`；旧版 `state` 若仍列 `slides` / `compose` / `verify` 是遗留分支，不要为它们补产物。**动效版必须用 `template/motion-paper.html` 的纸面拼贴风格：黑板/木桌/米纸/牛皮纸 + 衬线中文 + 等宽英文标签 + 红笔手绘圈注（圆圈、下划线、勾、便签）；原文图表/截图走纸面图卡（一镜一图、contain、图注写口径、数字逐格核对），照片/仓库卡片走白边相纸卡，不铺满屏照片背景、不用暗色霓虹/粒子/二进制雨/扫描光条**；每镜 2–4 个视觉元素、不能整镜只有文字淡入；不画底部进度条，正文避开 y>900 的字幕带；禁止同音字替身上屏。渲完必须逐镜头抽帧看图，发现问题用 `--only <镜头> --force` 补渲。
 - 任何一步失败先看 `$HV state status`，不要从头重跑。
 
 ## 故障处理
@@ -728,13 +731,15 @@ ffmpeg -hide_banner -nostdin -y -i .motion/final-dyn-nosub.mp4 \
 | 数字读法念错（如 `20` 变 `二零`、`105` 变 `一百五`） | `check tts-text` 查不出来；回 §6 做二次检查，按数量/编号分类重写那几行，再重跑 `check tts-text` |
 | `asr` 卡在英文标识符句（`napi-rs`、`WASM`、`ts.Transformer` 相似度低） | ASR 英文转写缺陷，不是读错，**不要重合成、不要改中文音译**；`$HV asr <slug> --accept <句号>` 划掉即可（中文部分对得上就不管英文） |
 | `score` 镜头的勾叉或总分对不上原文 | 重画评分表时逐格抄原文的 ✓ / △ / ✕ 与总分；抄错一个数，成片里就是个没人查得出来的假数据 |
-| 动效版一屏堆了 8–10 行字 | 违反「一镜最多 3 个元素」：次要句子留给人声和字幕，或按句拆镜头 |
+| 动效版一屏堆了 8–10 行字 | 违反「一镜 2–4 个视觉元素」：次要句子留给人声和字幕，或按句拆镜头 |
 | 动效版有 5–10 秒画面完全不动 | 相邻元素的 cue 间隔太长；在中间那个 cue 补一个真在讲当前句的元素（总数不超 4），或把这个镜头拆成两个 |
 | 画面文字与语音差半句以上 | `data-cue` 是按"第几句"数出来的，先把该镜头每句台词列出来，逐元素标"它对应第几句"再填；不要凭感觉数 |
-| 动效版一屏堆了 8–10 行字 | 违反「一镜最多 3 个文字元素」：把讲稿的次要句子留给人声和字幕，或按句拆镜头，不要删原句只上屏一小半 |
-| 画面图片被截断、四边文字显示不全 | `.chartclip img` / `.card img` 默认 `object-fit:cover`，或 `img` 上 `transform: scale(>1)` 在 `overflow:hidden` 容器里裁切；改 `object-fit:contain`，图片缩放限制 ≤1（如 0.95→1.0），改完 `--only <镜头> --force` 补渲并重新拼接烧字幕 |
-| 动效版整镜只有文字淡入/上移，或全程纯色块+文字、缺少图片素材 | 缺图形/图像动画：先上网搜索并下载 logo/仓库卡片/截图/照片等素材到 `assets/`（每镜无原文配图至少 1 张、整片至少 8 张），用相对路径引用并做边框图片卡/缓推/拼贴动画；`--preview` 两帧确认内容在变，改完 `--only N --force` 补渲 |
+| 动效版一屏堆了 8–10 行字 | 违反「一镜 2–4 个视觉元素」：把讲稿的次要句子留给人声和字幕，或按句拆镜头，不要删原句只上屏一小半 |
+| 画面图片被截断、四边文字显示不全 | 图片卡没写 `object-fit:contain`，或 `img` 上 `transform: scale(>1)` 在 `overflow:hidden` 容器里裁切；改 `contain`，缩放限制 ≤1（如 0.95→1.0），改完 `--only <镜头> --force` 补渲并重新拼接烧字幕 |
+| 动效版整镜只有文字淡入/上移，或全程纯色块+文字、缺少纸面素材 | 缺图形/图像动画：原文图表进纸面图卡并叠红笔圈注；其余镜头联网下载 logo/产品照片/仓库卡片等素材到 `assets/`（无原文配图镜头至少 1 张、整片至少 4 张），做白边相纸卡/缓推/便签盖章动画；`--preview` 两帧确认内容在变，改完 `--only N --force` 补渲 |
 | 画面串上「回吊」「虫新」这类字 | 同音字替身从 `speech.tts.txt` 拷进了画面文字；改回本字，替身只留在配音稿里 |
+| 图片上的红圈/下划线画偏或全黑 | `.figwrap .overlay` 的 `viewBox` 没和原图一致（如 760×340），或形状漏了 `pathLength="1"` 导致描边填充；改 overlay 坐标系并给形状加 `class="redraw"` + `pathLength="1"`，用 `drawStrokes` 驱动 |
+| 图注、便签或清单互相压字 | 按 §11.3 重新排纸卡坐标，卡片底边留在 y≤880，且便签不要压住 `.figcap`；`--preview` 复核后 `--only <镜头> --force` 补渲 |
 | `state done speech` 报 `prerequisite steps not done: review-script` | 先 `state done review-script`；`speech.txt` 可以先写，状态只能按顺序推 |
 | 5–8 字短句的音色分数反复不收敛 | 短句的音色指纹本身不稳（5 个字只够提一点点特征），5 个 take 后按实测分布调 `--min-timbre`（如 0.73）并写进报告，不要无限重做 |
 | `asr --only` 跑完之后 `asr.json` 的 `accepted` 空了 | 该命令会重写整份 `asr.json`。重跑一次 `--accept` 把之前的句号补回来；只要 `asr-retry.json` 是空的就不阻断后续 |
@@ -743,7 +748,7 @@ ffmpeg -hide_banner -nostdin -y -i .motion/final-dyn-nosub.mp4 \
 | `speech.txt 段落数与 script.md 不一致` | 按 `##` 章节重新分句对齐，再重做 `speech.tts.txt` |
 | `ffmpeg 合成失败` | 看 stderr；多半是 `motion` 中间帧或音频路径问题 |
 | `motion.html has N .shot but the timeline defines M shots` | `shots.json` 的镜头数与 `motion.html` 里 `SCENES` 的条数不一致，对齐后再跑 |
-| `page does not expose window.__hv` | `motion.html` 不是从 `$SKILL/template/motion-dark.html` 复制的，或里面的 `<script>` 被删了；重拷模板 |
+| `page does not expose window.__hv` | `motion.html` 不是从 `$SKILL/template/motion-paper.html` 复制的，或里面的 `<script>` 被删了；重拷模板 |
 | `shots not rendered yet: [3, 4]` | 上一次只成功了部分镜头；不带 `--only` 重跑（已渲的镜头会跳过）|
 | 改了 `motion.html` 跑 `--only N` 却 `rendered: 0` | `.motion/shot-N.mp4` 已存在时工具认为它是最新的，`--only` 必须配 `--force` 才会重渲 |
 | `tts --only 1,2` 报 `missing synthesis output: sent-0003.wav` | 局部合成的收尾阶段要找未合成句对不上号；全量不带 `--only` 直接跑，或先用 `--only` 只验 GPU 能起来 |
@@ -752,8 +757,8 @@ ffmpeg -hide_banner -nostdin -y -i .motion/final-dyn-nosub.mp4 \
 | `--only 8 --force` 补渲完，成片还是老的 | 单独补渲只更新 `.motion/shot-08.mp4`，还要不带 `--only` 再跑一次 `$HV motion <slug> --out …` 重新拼接（会打印 `rendered: 0`，正常），然后重烧字幕 |
 | `motion` 渲染很慢 | 正常：每帧约 50ms。`--only` 分段渲，或 `--fps 20` 换速度 |
 | `motion` 成片比音轨短 0.4s | `xfade` 的 offset 没把最后一段多渲染的尾巴算进去；检查 `motion.rs` 的 `tail` 是否对所有镜头（含末镜）都生效 |
-| 动态版里出现照片背景、`.side-img`、`data-anim="zoom-in"` | 踩进了已废弃的 `template/motion.html`。删掉重来，用 `§11.3` 的 `motion-dark.html` 的暗色风格重写那个镜头 |
-| 旁白在念曲线/时序图，画面只有数字条或行表 | 缺图片窗口镜头：原文有数据图表、时序图、架构图就必须单独成镜放原图（一镜一图 + 图注口径 + 橙框按句亮） |
+| 动态版里出现深色霓虹、粒子/二进制雨、底部进度条、满屏照片背景、`.side-img` | 踩进了已废弃的 `motion-dark.html` / `motion.html` / `motion-scene.html`。删掉重来，用 `§11.3` 的 `motion-paper.html` 纸面拼贴风格重写那个镜头 |
+| 旁白在念曲线/时序图，画面只有数字条或行表 | 缺纸面图卡镜头：原文有数据图表、示意图、架构图就必须放原图（一镜一图 + 图注口径 + 红圈/下划线按句画） |
 | 同一份 `motion.html` 渲两次画面不一样 | 模板里混进了读时钟的动画（`@keyframes` / `transition` / `rAF` / `Date.now` / `Math.random`），改回只用 `t` 与 `cues` 计算 |
 | 烧字幕时 ffmpeg 前台卡住不动 | 不是转码慢：缺 `-nostdin` 时 ffmpeg 卡在等 stdin。加 `-nostdin` 并丢 `background_bash` 重跑；同样命令后台几十秒完成 |
 | 字幕里出现「冒号冒号」「点 rs」「下划线」这类口语读法 | `speech.txt` 混进了 TTS 读法（它是字幕源，应写符号原样）。按 §11.5 的「字幕改字不用重跑语音」流程重做，`voice/full.wav` 不动 |

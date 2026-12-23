@@ -1,10 +1,7 @@
 tools/*/target/
 .prux
-/dsh-drawai
-/test
 
-/wayshot
-/weight-space-programming
+/test
 test/smoke/.motion/
 test/smoke/frozen/.motion/
 test/smoke/final-dyn.mp4

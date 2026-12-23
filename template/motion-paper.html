@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>动效版 · 纸面拼贴模板</title>
+<!--
+  动效版（motion）模板：深绿黑板 / 木桌 / 米色纸张 / 笔记本 / 照片与文档拼贴，
+  衬线中文 + 等宽英文标签 + 红笔手写圈注，全部动效由 seek(t) 驱动。
+  用法：
+  1. 复制到 <slug>/motion.html，把 TL / SHOTS / SCENES 换成这条片子的数据。
+     TL 抄 voice/timeline.json 的每句 start_ms；SHOTS 是句子区间（与 shots.json 一致）。
+     SCENES 每个镜头一条：{ surface, html, paint(root, t, cues, dur) }。
+     html 最外层必须包一层 <div class="scene">，整镜会做很慢的推近运镜。
+  2. 字体目录 <slug>/fonts 已复制（url("fonts/…")）。
+  3. $HV motion <slug> --out .motion/final-dyn-nosub.mp4
+  4. 烧 final.ass 字幕到 final-dyn.mp4（SKILL.md §11.6）。
+
+  硬规则：
+  - 只用 t / cues / dur 计算；禁止 @keyframes / transition / rAF / Date.now / Math.random。
+  - 视觉语言：纸面拼贴 + 红笔手写圈注；不用暗色霓虹、发光、粒子、二进制雨。
+  - 一套镜头里混用 surface：board（深绿黑板/桌面）、desk（木桌）、paper（整页纸）、dark（深底数据卡）、scan（扫描文档）。
+  - 底部 y>900 留给烧录字幕，不画底部进度条；正文、卡片和图表不进入这条带。
+  - 原文自带图表/示意图/截图用纸面卡片原样显示（一镜一图，object-fit:contain，不裁切）。
+  - 照片只做有白边/胶带的相纸卡，不铺满屏当背景。
+  - 画面必须有随台词推进的图形/图像变化：图表描线、红圈画出、卡片滑入、数字计数、照片缓推等；
+    禁止整镜只有文字淡入。每个镜头开场第 1 句就要有元素在动。
+  - 一个镜头 2–4 个视觉元素；文字只做标题、标签与数据，旁白交给字幕。
+  - 画面文字不出现同音字替身（回吊/虫新），同音字只活在 speech.tts.txt。
+-->
+<style>
+@font-face { font-family: "Noto Serif CJK SC"; src: url("fonts/NotoSerifCJK-VF.otf.ttc") format("collection"); font-weight: 100 900; }
+@font-face { font-family: "Noto Sans CJK SC"; src: url("fonts/NotoSansCJK-VF.otf.ttc") format("collection"); font-weight: 100 900; }
+@font-face { font-family: "Noto Sans Mono CJK SC"; src: url("fonts/NotoSansMonoCJK-VF.otf.ttc") format("collection"); font-weight: 100 900; }
+:root{
+  --board:#123a36; --board-deep:#0b2624; --wood:#7c5438; --wood-dark:#5d3d28;
+  --paper:#f2e9d6; --paper-2:#e9dcc2; --scan:#f8f3e7;
+  --ink:#23312c; --ink-soft:#5f6a60; --line:rgba(70,52,34,.36); --line-strong:rgba(70,52,34,.62);
+  --red:#a8382c; --red-soft:#c56a55; --mustard:#ddb45a; --teal:#1f6b60; --white:#fffdf6;
+  --serif:"Noto Serif CJK SC",serif; --mono:"Noto Sans Mono CJK SC",monospace; --sans:"Noto Sans CJK SC",sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#0b221f;color:var(--ink);
+  font-family:var(--serif);-webkit-font-smoothing:antialiased}
+#stage{position:relative;width:1920px;height:1080px;overflow:hidden;background:#0b221f}
+.shot{position:absolute;inset:0;display:none;overflow:hidden;background:var(--board)}
+.shot.active{display:block}
+.shot[data-surface="board"]{background:
+  radial-gradient(1150px 820px at 32% 28%, rgba(100,160,146,.26), transparent 64%),
+  radial-gradient(900px 700px at 82% 78%, rgba(4,22,20,.55), transparent 72%),
+  repeating-linear-gradient(90deg, rgba(255,255,255,.02) 0 2px, transparent 2px 7px),
+  linear-gradient(142deg,#1a463f,#10312e 55%,#0b2624)}
+.shot[data-surface="desk"]{background:
+  repeating-linear-gradient(90deg, rgba(42,24,14,.18) 0 3px, transparent 3px 188px),
+  repeating-linear-gradient(90deg, rgba(255,222,184,.06) 0 1px, transparent 1px 42px),
+  linear-gradient(102deg,#8b5e3e,#745033 48%,#62412a)}
+.shot[data-surface="paper"]{background:
+  radial-gradient(1200px 800px at 30% 20%, rgba(255,255,255,.55), transparent 65%),
+  linear-gradient(180deg,#f6efe1,#e8dec9)}
+.shot[data-surface="dark"]{background:
+  radial-gradient(900px 700px at 28% 24%, rgba(46,102,94,.55), transparent 70%),
+  linear-gradient(160deg,#143c38,#092321)}
+.shot[data-surface="scan"]{background:linear-gradient(180deg,#f8f3e8,#e9e0cd)}
+.scene{position:absolute;inset:0;transform-origin:50% 48%}
+#ambient{position:absolute;inset:0;z-index:5;pointer-events:none}
+#vignette{position:absolute;inset:0;z-index:6;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 46%, transparent 46%, rgba(0,0,0,.42) 100%)}
+#grain{position:absolute;inset:0;z-index:7;pointer-events:none;opacity:.35;
+  background-image:radial-gradient(rgba(255,255,255,.05) .6px, transparent .8px);
+  background-size:3px 3px;mix-blend-mode:soft-light}
+
+/* 文字 */
+.kicker{font:600 20px/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:var(--red)}
+.title{font:800 88px/1.05 var(--serif);letter-spacing:-.01em;color:var(--ink)}
+.title.on-dark{color:var(--white)}
+.sub{font:500 30px/1.4 var(--serif);color:var(--ink-soft)}
+.sub.on-dark{color:rgba(244,238,222,.78)}
+.en{font-family:var(--mono)}
+.hand{font:italic 600 30px/1.35 var(--serif);color:var(--red)}
+.c-red{color:var(--red)}.c-teal{color:var(--teal)}.c-must{color:#b98a26}.c-ink{color:var(--ink)}
+.dim{color:var(--ink-soft)}
+.rule{height:2px;background:linear-gradient(90deg,var(--red),rgba(168,56,44,.18));margin:18px 0}
+.num{font:800 92px/1 var(--mono);letter-spacing:-.03em;color:var(--ink)}
+.num.on-dark{color:var(--white)}
+
+/* 纸面与卡片 */
+.sheet{position:absolute;color:var(--ink);background:
+  linear-gradient(115deg, rgba(255,255,255,.42), transparent 38%),
+  repeating-linear-gradient(0deg, rgba(90,72,40,.035) 0 1px, transparent 1px 4px),
+  var(--paper);
+  box-shadow:0 24px 46px rgba(0,0,0,.38), 0 3px 6px rgba(0,0,0,.22);border-radius:2px}
+.sheet.frame::before{content:"";position:absolute;inset:14px;border:2px solid rgba(120,86,54,.55);pointer-events:none;z-index:1}
+.sheet.frame::after{content:"";position:absolute;inset:21px;border:1px solid rgba(120,86,54,.32);pointer-events:none;z-index:1}
+.sheet.graph{background-color:#f0e7d2;background-image:
+  linear-gradient(rgba(126,102,66,.15) 1px, transparent 1px),
+  linear-gradient(90deg, rgba(126,102,66,.15) 1px, transparent 1px),
+  linear-gradient(rgba(126,102,66,.07) 1px, transparent 1px),
+  linear-gradient(90deg, rgba(126,102,66,.07) 1px, transparent 1px);
+  background-size:80px 80px, 80px 80px, 16px 16px, 16px 16px}
+.sheet.kraft{background:
+  linear-gradient(115deg, rgba(255,224,188,.22), transparent 42%),
+  repeating-linear-gradient(0deg, rgba(70,40,20,.05) 0 1px, transparent 1px 3px), #b07c53;color:#3a2618}
+.sheet.dark{color:#f0ead9;background:
+  radial-gradient(700px 500px at 30% 20%, rgba(70,132,120,.42), transparent 70%),
+  linear-gradient(150deg,#1b4740,#0d2b28)}
+.sheet.scan{background:
+  repeating-linear-gradient(0deg, rgba(90,72,40,.03) 0 1px, transparent 1px 4px), var(--scan)}
+.sticky{position:absolute;color:#3a2c12;background:
+  linear-gradient(145deg, rgba(255,255,255,.3), transparent 46%),
+  repeating-linear-gradient(0deg, rgba(120,90,30,.04) 0 1px, transparent 1px 4px), var(--mustard);
+  box-shadow:0 14px 26px rgba(0,0,0,.34), 0 2px 4px rgba(0,0,0,.2);padding:22px 26px}
+.sticky::after{content:"";position:absolute;right:0;bottom:0;border-style:solid;
+  border-width:0 0 26px 26px;border-color:transparent transparent rgba(120,90,30,.24) transparent}
+.photo{position:absolute;background:#f7f1e2;padding:16px 16px 22px;box-shadow:0 20px 38px rgba(0,0,0,.42), 0 3px 6px rgba(0,0,0,.25)}
+.photo img{display:block;width:100%;height:100%;object-fit:contain;background:#e4dcc9}
+.photo .tape{position:absolute;top:-15px;left:50%;width:124px;height:34px;transform:translateX(-50%) rotate(-3deg);
+  background:rgba(226,210,176,.84);box-shadow:0 2px 5px rgba(0,0,0,.16)}
+.photo .tape.tl{left:26px;transform:rotate(-24deg)}
+.figbox{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.figbox img,.figbox svg{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;display:block}
+.figwrap{position:relative}
+.figwrap img{display:block;width:100%;height:auto;object-fit:contain}
+.figwrap svg.overlay{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.figcap{font:500 20px/1.35 var(--sans);color:var(--ink-soft)}
+.perf{height:18px;background-image:radial-gradient(circle at 9px 9px, rgba(60,40,20,.55) 0 3.5px, transparent 4px);
+  background-size:22px 18px;background-repeat:repeat-x;margin:0 20px}
+.tag{display:inline-block;font:600 20px/1 var(--mono);letter-spacing:.08em;color:var(--red);
+  border:2px solid var(--red);padding:10px 16px;border-radius:2px;background:rgba(255,250,240,.5)}
+.chip{display:inline-block;font:600 19px/1 var(--mono);padding:10px 14px;border:1px solid var(--line);
+  background:rgba(255,252,244,.78);color:var(--ink)}
+.chip.on-dark{border-color:rgba(255,255,255,.28);background:rgba(8,26,24,.5);color:#f0ead9}
+.doc{color:#2c312d;font:500 23px/1.72 var(--mono)}
+.doc .hl{background:linear-gradient(180deg, transparent 18%, rgba(221,180,90,.65) 18%, rgba(221,180,90,.65) 88%, transparent 88%);padding:0 3px}
+.doc .hl-teal{background:linear-gradient(180deg, transparent 18%, rgba(120,190,176,.62) 18%, rgba(120,190,176,.62) 88%, transparent 88%);padding:0 3px}
+.clipline{position:relative;display:flex;align-items:center;gap:18px;padding:16px 0;border-bottom:1px solid rgba(110,82,52,.25)}
+.clipline .mark{width:44px;height:44px;flex:0 0 44px}
+.pencil{position:absolute;height:18px;border-radius:9px 2px 2px 9px;
+  background:linear-gradient(180deg,#d9a441,#b57e26 55%,#8a5a1c);box-shadow:0 6px 12px rgba(0,0,0,.35)}
+.pencil::after{content:"";position:absolute;right:-28px;top:0;border-style:solid;
+  border-width:9px 0 9px 28px;border-color:transparent transparent transparent #d9c7a2}
+.paperclip{position:absolute;width:52px;height:74px;border:5px solid #c9a86a;border-radius:22px;border-left-color:transparent;
+  transform:rotate(18deg);box-shadow:0 3px 6px rgba(0,0,0,.25)}
+.checkmark{width:44px;height:44px}
+.checkmark path{fill:none;stroke:var(--teal);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.crossmark path{fill:none;stroke:var(--red);stroke-width:6;stroke-linecap:round}
+.draw,.redraw,
+.draw path,.draw ellipse,.draw line,.draw polyline,.draw circle,.draw rect,
+.redraw path,.redraw ellipse,.redraw line,.redraw polyline,.redraw circle,.redraw rect{
+  fill:none;stroke:var(--red);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+.hairline{fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="shots"></div>
+  <canvas id="ambient" width="1920" height="1080"></canvas>
+  <div id="vignette"></div>
+  <div id="grain"></div>
+</div>
+<script>
+/* ======================= 数据：替换成当前片子 ======================= */
+// 每句 start_ms，抄 voice/timeline.json；示例为 0 起
+const TL = [0, 2600, 5200, 7600];
+// 与 shots.json 一致：句子区间从 1 连续覆盖到末句
+const SHOTS = [{ from: 1, to: 2 }, { from: 3, to: 4 }];
+// surface: board | desk | paper | dark | scan
+// 镜头内元素出场全部按 cues[k]（本镜头第 k+1 句真实开口秒数）钉，不写死秒数。
+const SCENES = [
+  {
+    surface: 'board',
+    html: `
+      <div class="scene">
+        <div class="sheet frame" data-el="paper" style="left:130px;top:140px;width:900px;height:600px;padding:64px 60px;--rot:-1.4deg">
+          <div class="kicker">FIELD NOTES · 01</div>
+          <div class="title" style="margin-top:26px">在纸面上<span class="c-red">把问题讲清楚</span></div>
+          <div class="rule" style="width:360px;margin:28px 0 24px"></div>
+          <div class="sub">纸卡、图表、红笔圈注，一镜只讲一件事。</div>
+          <div class="en" style="margin-top:32px;font-size:22px;color:var(--ink-soft);letter-spacing:.08em">SERIF · MONO · PAPER COLLAGE</div>
+        </div>
+        <div class="sheet graph" data-el="chart" style="left:1020px;top:200px;width:760px;height:520px;padding:42px 44px;--rot:1.6deg">
+          <div class="en" style="font-size:20px;color:var(--ink-soft);letter-spacing:.12em">RECOVERY COST</div>
+          <svg viewBox="0 0 660 360" style="width:100%;height:360px;margin-top:14px;overflow:visible">
+            <line class="hairline" x1="60" y1="40" x2="60" y2="310" pathLength="1"/>
+            <line class="hairline" x1="60" y1="310" x2="620" y2="310" pathLength="1"/>
+            <g id="s1dots" fill="#1f6b60">
+              <circle cx="120" cy="80" r="6"/><circle cx="170" cy="120" r="5"/><circle cx="230" cy="105" r="6"/>
+              <circle cx="280" cy="165" r="5"/><circle cx="340" cy="150" r="6"/><circle cx="390" cy="205" r="5"/>
+              <circle cx="450" cy="195" r="6"/><circle cx="500" cy="245" r="5"/><circle cx="560" cy="230" r="6"/>
+            </g>
+            <ellipse class="redraw" data-el="circle" cx="215" cy="125" rx="120" ry="75" pathLength="1" style="opacity:0"/>
+          </svg>
+          <div class="hand" style="position:absolute;right:44px;bottom:34px;--rot:2deg">红圈按台词才画出来</div>
+        </div>
+        <div class="sticky" data-el="note" style="left:760px;top:650px;width:330px;height:150px;--rot:-2.5deg">
+          <div class="hand" style="font-size:28px">别忘了：纸面要有影子</div>
+        </div>
+        <div class="paperclip" style="left:1000px;top:160px"></div>
+      </div>`,
+    paint(root, t, cues, dur) {
+      const c = (k, d = 0) => (cues[k] ?? k * 2) + d;
+      const q = s => root.querySelector(`[data-el="${s}"]`);
+      const p1 = easeOut(seg(t, c(0), c(0) + 0.7));
+      const paper = q('paper');
+      if (paper) { paper.style.opacity = clamp(p1 * 1.5); paper.style.transform = `translate3d(0,${lerp(40, 0, p1)}px,0) rotate(${lerp(-2.6, -1.4, p1)}deg)`; }
+      const p2 = easeOut(seg(t, c(0) + 0.25, c(0) + 0.95));
+      const chart = q('chart');
+      if (chart) { chart.style.opacity = clamp(p2 * 1.5); chart.style.transform = `translate3d(${lerp(70, 0, p2)}px,0,0) rotate(${lerp(3.2, 1.6, p2)}deg)`; }
+      const circle = q('circle');
+      if (circle) { drawStrokes(circle, easeInOut(seg(t, c(1), c(1) + 0.9))); }
+      const p3 = easeBack(seg(t, c(1) + 0.35, c(1) + 1.0));
+      const note = q('note');
+      if (note) { note.style.opacity = clamp(seg(t, c(1) + 0.35, c(1) + 0.6)); note.style.transform = `translate3d(0,${lerp(-40, 0, p3)}px,0) rotate(${lerp(4, -2.5, p3)}deg) scale(${lerp(1.25, 1, p3)})`; }
+    }
+  },
+  {
+    surface: 'desk',
+    html: `
+      <div class="scene">
+        <div class="sheet kraft" data-el="folder" style="left:120px;top:150px;width:700px;height:720px;--rot:-2deg">
+          <div style="position:absolute;left:70px;top:70px;width:520px;height:190px;background:var(--paper);
+            box-shadow:0 12px 24px rgba(0,0,0,.3);padding:28px 34px;transform:rotate(1.5deg)">
+            <div class="kicker">NOTEBOOK</div>
+            <div style="font:700 48px/1.2 var(--serif);margin-top:12px">封面标题写这里</div>
+          </div>
+        </div>
+        <div class="photo" data-el="photo" style="left:900px;top:180px;width:640px;height:460px;--rot:2.2deg">
+          <div style="width:100%;height:392px;background:
+            linear-gradient(135deg,#e8dcc6,#d4c5a8);display:flex;align-items:center;justify-content:center;
+            font:600 24px var(--mono);color:#6b604d">替换成 &lt;img src="images/…"&gt;</div>
+          <div class="tape"></div>
+          <div class="figcap" style="margin-top:12px;text-align:center">原文配图/照片走白边相纸卡，四边不裁切</div>
+        </div>
+        <div class="sheet frame" data-el="card" style="left:1210px;top:560px;width:520px;height:300px;padding:46px 40px;--rot:-1.2deg">
+          <div class="perf" style="margin:-18px -18px 18px"></div>
+          <div class="en" style="font-size:19px;color:var(--ink-soft)">CHECKLIST</div>
+          <div style="font:700 38px/1.3 var(--serif);margin-top:12px">一镜 2–4 个视觉元素</div>
+        </div>
+      </div>`,
+    paint(root, t, cues, dur) {
+      const c = (k, d = 0) => (cues[k] ?? k * 2) + d;
+      const q = s => root.querySelector(`[data-el="${s}"]`);
+      const p1 = easeOut(seg(t, c(0), c(0) + 0.7));
+      const folder = q('folder');
+      if (folder) { folder.style.transform = `translate3d(${lerp(-80,0,p1)}px,0,0) rotate(${lerp(-5,-2,p1)}deg)`; folder.style.opacity = clamp(p1*1.5); }
+      const p2 = easeOut(seg(t, c(1), c(1) + 0.8));
+      const photo = q('photo');
+      if (photo) { photo.style.opacity = clamp(p2*1.5); photo.style.transform = `translate3d(0,${lerp(-60,0,p2)}px,0) rotate(${lerp(6,2.2,p2)}deg)`; }
+      const p3 = easeBack(seg(t, c(1) + 0.4, c(1) + 1.0));
+      const card = q('card');
+      if (card) { card.style.opacity = clamp(seg(t,c(1)+0.4,c(1)+0.65)); card.style.transform = `translate3d(0,${lerp(50,0,p3)}px,0) rotate(${lerp(2,-1.2,p3)}deg)`; }
+    }
+  }
+];
+
+/* ======================= 通用工具 ======================= */
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const easeInOut = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeBack = x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const lerp = (a, b, p) => a + (b - a) * p;
+const place = (el, o = {}) => {
+  if (!el) return;
+  const { x = 0, y = 0, rot = 0, s = 1, op = 1 } = o;
+  el.style.opacity = op.compute ? op.compute() : String(op);
+  el.style.transform = `translate3d(${x}px,${y}px,0) rotate(${rot}deg) scale(${s})`;
+};
+function drawStrokes(el, p) {
+  if (!el) return;
+  el.style.opacity = p > 0 ? '1' : '0';
+  el.querySelectorAll('path,line,polyline,polygon,ellipse,circle,rect').forEach(s => {
+    if (!s.hasAttribute('pathLength')) s.setAttribute('pathLength', '1');
+    s.style.strokeDasharray = '1';
+    s.style.strokeDashoffset = String(1 - p);
+    s.style.opacity = p > 0 ? '1' : '0';
+  });
+}
+function defaultPaint(root, t, cues) {
+  root.querySelectorAll('[data-cue]').forEach(el => {
+    const n = parseInt(el.dataset.cue, 10) || 1;
+    const start = cues[n - 1] ?? 0;
+    const d = parseFloat(el.dataset.dur || '0.65');
+    const p = seg(t, start, start + d);
+    const e = easeOut(p);
+    const rot = parseFloat(el.dataset.rot || '0');
+    const anim = el.dataset.anim || 'rise';
+    if (anim === 'draw') return drawStrokes(el, easeInOut(p));
+    if (anim === 'type') { el.style.opacity = '1'; el.style.clipPath = `inset(-12% ${(1 - e) * 100}% -12% -12%)`; return; }
+    if (anim === 'stamp') { el.style.opacity = String(clamp(p * 4)); el.style.transform = `rotate(${rot}deg) scale(${lerp(1.35, 1, easeBack(p))})`; return; }
+    const dir = el.dataset.from || 'down';
+    let dx = 0, dy = 0;
+    if (dir === 'down') dy = lerp(-46, 0, e);
+    if (dir === 'up') dy = lerp(46, 0, e);
+    if (dir === 'left') dx = lerp(-80, 0, e);
+    if (dir === 'right') dx = lerp(80, 0, e);
+    el.style.opacity = String(clamp(p * 1.4));
+    el.style.transform = `translate3d(${dx}px,${dy}px,0) rotate(${rot}deg)`;
+  });
+}
+
+/* ======================= 环境光与浮尘（确定性） ======================= */
+const amb = document.getElementById('ambient'), actx = amb.getContext('2d');
+const rnd = (() => { let s = 20261209; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; })();
+const motes = Array.from({ length: 26 }, () => ({ x: rnd() * 1920, y: rnd() * 1080, r: .7 + rnd() * 1.3, ph: rnd() * 6.28, sp: 6 + rnd() * 12 }));
+function drawAmbient(t, shotIdx) {
+  actx.clearRect(0, 0, 1920, 1080);
+  const g = actx.createRadialGradient(880 + Math.sin(t * .11 + shotIdx) * 180, 360 + Math.cos(t * .08 + shotIdx) * 110, 60, 960, 430, 1150);
+  g.addColorStop(0, 'rgba(255,246,220,.075)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  actx.fillStyle = g; actx.fillRect(0, 0, 1920, 1080);
+  for (const m of motes) {
+    const x = ((m.x + t * m.sp) % 1920 + 1920) % 1920;
+    const y = ((m.y + Math.sin(t * .35 + m.ph) * 24) % 1080 + 1080) % 1080;
+    actx.fillStyle = `rgba(255,244,220,${(0.05 + 0.07 * (0.5 + 0.5 * Math.sin(t * 1.1 + m.ph))).toFixed(3)})`;
+    actx.beginPath(); actx.arc(x, y, m.r, 0, 6.2832); actx.fill();
+  }
+}
+
+/* ======================= 挂载镜头 + __hv 契约 ======================= */
+const shotsRoot = $('#shots');
+SCENES.forEach((sc, i) => {
+  const el = document.createElement('section');
+  el.className = 'shot'; el.dataset.idx = i; el.innerHTML = sc.html;
+  shotsRoot.appendChild(el);
+});
+const shotEls = $$('#shots .shot');
+let active = 0, duration = 0, cues = [];
+window.__hv = {
+  count: () => SCENES.length,
+  select(i, seconds, cueTimes) {
+    active = i; duration = seconds; cues = cueTimes ?? [];
+    shotEls.forEach((el, k) => {
+      el.classList.toggle('active', k === i);
+      if (k === i) el.dataset.surface = SCENES[k].surface || 'board';
+    });
+    const root = shotEls[i];
+    if (root) root.querySelectorAll('[data-cue]').forEach(el => {
+      const n = parseInt(el.dataset.cue, 10);
+      el.dataset.cueAt = cues[n - 1] ?? 0;
+    });
+  },
+  seek(t) {
+    window.__hv.__last = t;
+    const root = shotEls[active];
+    if (root) {
+      const cam = root.querySelector('.scene');
+      if (cam) {
+        const p = duration > 0 ? clamp(t / duration) : 0;
+        cam.style.transform = `translate3d(${lerp(-7, 7, p)}px,${lerp(4, -5, p)}px,0) scale(${lerp(1.004, 1.02, p)})`;
+      }
+      if (SCENES[active]?.paint) SCENES[active].paint(root, t, cues, duration);
+      else defaultPaint(root, t, cues);
+    }
+    drawAmbient(t + active * 11.3, active);
+    return t;
+  },
+  seeked: t => Math.abs(t - (window.__hv.__last ?? 0)) < 1e-9,
+};
+
+// 调试：?shot=1&t=2.4 定格一帧
+const QS = new URLSearchParams(location.search);
+const CUES = SHOTS.map(s => {
+  const base = TL[s.from - 1];
+  return TL.slice(s.from - 1, s.to).map(ms => (ms - base) / 1000 + 0.2);
+});
+const DURS = SHOTS.map((s, i) => {
+  const end = i + 1 < SHOTS.length ? TL[SHOTS[i + 1].from - 1] - 200 : TL[TL.length - 1] + 2500;
+  return (end - (TL[s.from - 1] - 200)) / 1000;
+});
+if (QS.has('shot')) {
+  const i = clamp(parseInt(QS.get('shot'), 10) - 1, 0, SCENES.length - 1);
+  window.__hv.select(i, DURS[i], CUES[i]);
+  window.__hv.__last = parseFloat(QS.get('t') ?? '1');
+  window.__hv.seek(window.__hv.__last);
+}
+</script>
+</body>
+</html>
