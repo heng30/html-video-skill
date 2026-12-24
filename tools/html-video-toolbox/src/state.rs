@@ -32,7 +32,7 @@ fn required(step: &str) -> &'static [&'static str] {
         "speech" => &["speech.txt"],
         "tts-text" => &["speech.tts.txt"],
         "tts" => &["voice/full.wav", "subs/final.srt"],
-        "motion" => &["shots.json", "motion.html", "final-dyn.mp4"],
+        "motion" => &["shots.json", "motion.html", "final.mp4"],
         _ => &[],
     }
 }
@@ -46,7 +46,7 @@ fn hint(step: &str) -> Option<&'static str> {
         "review-speech" => "after manually reviewing speech.txt, run state done <dir> review-speech",
         "tts-text" => "generate speech.tts.txt (digits to Chinese), then run check tts-text",
         "tts" => "run tts to synthesize audio and subtitles",
-        "motion" => "write shots.json + motion.html, run motion, then burn final.ass into final-dyn.mp4",
+        "motion" => "write shots.json + motion.html, run motion, then burn final.ass into final.mp4",
         _ => return None,
     })
 }

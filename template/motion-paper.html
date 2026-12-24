@@ -12,13 +12,15 @@
      SCENES 每个镜头一条：{ surface, html, paint(root, t, cues, dur) }。
      html 最外层必须包一层 <div class="scene">，整镜会做很慢的推近运镜。
   2. 字体目录 <slug>/fonts 已复制（url("fonts/…")）。
-  3. $HV motion <slug> --out .motion/final-dyn-nosub.mp4
-  4. 烧 final.ass 字幕到 final-dyn.mp4（SKILL.md §11.6）。
+  3. $HV motion <slug> --out .motion/final-nosub.mp4
+  4. 烧 final.ass 字幕到 final.mp4（SKILL.md §9.5）。
 
   硬规则：
   - 只用 t / cues / dur 计算；禁止 @keyframes / transition / rAF / Date.now / Math.random。
   - 视觉语言：纸面拼贴 + 红笔手写圈注；不用暗色霓虹、发光、粒子、二进制雨。
   - 一套镜头里混用 surface：board（深绿黑板/桌面）、desk（木桌）、paper（整页纸）、dark（深底数据卡）、scan（扫描文档）。
+  - 便签/黑字卡片用米白纸色（var(--paper) / #f2e9d6）配深墨字，不要换成棕色或黄色/绿色底压深色字；深底卡片改用浅色文字。卡片与台面也要有清楚色差：paper/scan 浅色纸卡别放 paper/scan 浅底，换 board/desk 台面。
+  - 纸夹（paperclip）/铅笔等装饰必须压在纸卡边角上，绝对定位要留 30–50px 重叠，不能把 left 正好设成卡片右边缘。
   - 底部 y>900 留给烧录字幕，不画底部进度条；正文、卡片和图表不进入这条带。
   - 原文自带图表/示意图/截图用纸面卡片原样显示（一镜一图，object-fit:contain，不裁切）。
   - 照片只做有白边/胶带的相纸卡，不铺满屏当背景。
@@ -98,15 +100,15 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#0b221f;color:va
   background-size:80px 80px, 80px 80px, 16px 16px, 16px 16px}
 .sheet.kraft{background:
   linear-gradient(115deg, rgba(255,224,188,.22), transparent 42%),
-  repeating-linear-gradient(0deg, rgba(70,40,20,.05) 0 1px, transparent 1px 3px), #b07c53;color:#3a2618}
+  repeating-linear-gradient(0deg, rgba(70,40,20,.05) 0 1px, transparent 1px 3px), var(--paper);color:var(--ink)}
 .sheet.dark{color:#f0ead9;background:
   radial-gradient(700px 500px at 30% 20%, rgba(70,132,120,.42), transparent 70%),
   linear-gradient(150deg,#1b4740,#0d2b28)}
 .sheet.scan{background:
   repeating-linear-gradient(0deg, rgba(90,72,40,.03) 0 1px, transparent 1px 4px), var(--scan)}
-.sticky{position:absolute;color:#3a2c12;background:
+.sticky{position:absolute;color:var(--ink);background:
   linear-gradient(145deg, rgba(255,255,255,.3), transparent 46%),
-  repeating-linear-gradient(0deg, rgba(120,90,30,.04) 0 1px, transparent 1px 4px), var(--mustard);
+  repeating-linear-gradient(0deg, rgba(120,90,30,.035) 0 1px, transparent 1px 4px), var(--paper);
   box-shadow:0 14px 26px rgba(0,0,0,.34), 0 2px 4px rgba(0,0,0,.2);padding:22px 26px}
 .sticky::after{content:"";position:absolute;right:0;bottom:0;border-style:solid;
   border-width:0 0 26px 26px;border-color:transparent transparent rgba(120,90,30,.24) transparent}

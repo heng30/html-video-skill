@@ -36,7 +36,7 @@ enum Command {
     Asr(asr::Args),
     /// re-measure voice/*.wav against the reference anchor, audio untouched
     TtsAudit(tts::AuditArgs),
-    /// animated shots (motion.html) -> final-dyn.mp4, frame-accurate seek rendering
+    /// animated shots (motion.html) -> final.mp4, frame-accurate seek rendering
     Motion(motion::Args),
     /// model-free selftest
     Selftest,

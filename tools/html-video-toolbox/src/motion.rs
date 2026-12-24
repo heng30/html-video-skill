@@ -1,4 +1,4 @@
-//! 动效版渲染：`motion.html` + `shots.json` + `voice/timeline.json` → `final-dyn.mp4`。
+//! 动效版渲染：`motion.html` + `shots.json` + `voice/timeline.json` → `final.mp4`。
 //!
 //! 一条 `seek(t) → 截图 → ffmpeg 编码单镜头 mp4 → xfade 拼接` 的流水线。三件事分出去：
 //! `settings` 管参数校验，`ffmpeg` 管调用与超时，`qa` 管渲完自查。这里只留编排。
@@ -140,7 +140,7 @@ pub struct Args {
     /// article directory
     pub dir: PathBuf,
     /// output video (relative to the article directory)
-    #[arg(long, default_value = "final-dyn.mp4")]
+    #[arg(long, default_value = "final.mp4")]
     pub out: PathBuf,
     #[arg(long, default_value_t = 25)]
     pub fps: u32,

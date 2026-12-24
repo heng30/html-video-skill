@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 动效版一键重建：motion.html + shots.json + voice/timeline.json → final-dyn.mp4（烧好字幕）
+# 动效版一键重建：motion.html + shots.json + voice/timeline.json → final.mp4（烧好字幕）
 #
 #   ./motion-build.sh          # 全量重渲 + 重烧字幕
 #   ./motion-build.sh 12 15    # 只重渲这两个镜头（1 起），其余复用 .motion/shot-NN.mp4
@@ -18,7 +18,7 @@ else
 fi
 
 echo "== 渲染动效镜头 =="
-$HV motion . $ONLY --out .motion/final-dyn-nosub.mp4
+$HV motion . $ONLY --out .motion/final-nosub.mp4
 
 echo "== final.srt → final.ass =="
 [ -f final.srt ] || cp subs/final.srt final.srt
@@ -62,9 +62,9 @@ print(len(ev), 'subtitle events')
 EOF
 
 echo "== 烧字幕 =="
-ffmpeg -hide_banner -nostdin -y -i .motion/final-dyn-nosub.mp4 \
+ffmpeg -hide_banner -nostdin -y -i .motion/final-nosub.mp4 \
   -vf "subtitles=final.ass:fontsdir=fonts" \
   -c:a copy -c:v libx264 -crf 21 -preset medium -pix_fmt yuv420p .burning.mp4
-mv .burning.mp4 final-dyn.mp4
+mv .burning.mp4 final.mp4
 
-echo "== 完成：final-dyn.mp4（无字幕母版 .motion/final-dyn-nosub.mp4）=="
+echo "== 完成：final.mp4（无字幕母版 .motion/final-nosub.mp4）=="
