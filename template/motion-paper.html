@@ -20,7 +20,7 @@
   - 视觉语言：纸面拼贴 + 红笔手写圈注；不用暗色霓虹、发光、粒子、二进制雨。
   - 一套镜头里混用 surface：board（深绿黑板/桌面）、desk（木桌）、paper（整页纸）、dark（深底数据卡）、scan（扫描文档）。
   - 便签/黑字卡片用米白纸色（var(--paper) / #f2e9d6）配深墨字，不要换成棕色或黄色/绿色底压深色字；深底卡片改用浅色文字。卡片与台面也要有清楚色差：paper/scan 浅色纸卡别放 paper/scan 浅底，换 board/desk 台面。
-  - 纸夹（paperclip）/铅笔等装饰必须压在纸卡边角上，绝对定位要留 30–50px 重叠，不能把 left 正好设成卡片右边缘。
+  - 纸夹（paperclip）/铅笔等装饰必须写进对应纸卡内部作为子元素，用相对卡片的 right/top 负偏移压在边角；禁止放在 .scene 顶层用场景 left/top 当独立组件摆。
   - 底部 y>900 留给烧录字幕，不画底部进度条；正文、卡片和图表不进入这条带。
   - 原文自带图表/示意图/截图用纸面卡片原样显示（一镜一图，object-fit:contain，不裁切）。
   - 照片只做有白边/胶带的相纸卡，不铺满屏当背景。
@@ -28,6 +28,8 @@
     禁止整镜只有文字淡入。每个镜头开场第 1 句就要有元素在动。
   - 一个镜头 2–4 个视觉元素；文字只做标题、标签与数据，旁白交给字幕。
   - 画面文字不出现同音字替身（回吊/虫新），同音字只活在 speech.tts.txt。
+  - 不要在卡片、便签、贴纸条顶部画装饰性红色波浪线或长下划线；红笔圈注只圈/划当前台词讲的词、数字或图上位置。
+  - 流程箭头/连接符必须跟随目标条目出现：箭头 data-cue 钉在下一个条目（或右卡片）的 cue，并配 drop/rise 动画，禁止开场全部显示。
 -->
 <style>
 @font-face { font-family: "Noto Serif CJK SC"; src: url("fonts/NotoSerifCJK-VF.otf.ttc") format("collection"); font-weight: 100 900; }
@@ -135,11 +137,12 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:#0b221f;color:va
 .doc .hl-teal{background:linear-gradient(180deg, transparent 18%, rgba(120,190,176,.62) 18%, rgba(120,190,176,.62) 88%, transparent 88%);padding:0 3px}
 .clipline{position:relative;display:flex;align-items:center;gap:18px;padding:16px 0;border-bottom:1px solid rgba(110,82,52,.25)}
 .clipline .mark{width:44px;height:44px;flex:0 0 44px}
-.pencil{position:absolute;height:18px;border-radius:9px 2px 2px 9px;
+/* 装饰件只做纸卡子元素，坐标相对卡片 */
+.pencil{position:absolute;right:-30px;bottom:26px;height:18px;border-radius:9px 2px 2px 9px;
   background:linear-gradient(180deg,#d9a441,#b57e26 55%,#8a5a1c);box-shadow:0 6px 12px rgba(0,0,0,.35)}
 .pencil::after{content:"";position:absolute;right:-28px;top:0;border-style:solid;
   border-width:9px 0 9px 28px;border-color:transparent transparent transparent #d9c7a2}
-.paperclip{position:absolute;width:52px;height:74px;border:5px solid #c9a86a;border-radius:22px;border-left-color:transparent;
+.paperclip{position:absolute;right:-24px;top:30px;width:52px;height:74px;border:5px solid #c9a86a;border-radius:22px;border-left-color:transparent;
   transform:rotate(18deg);box-shadow:0 3px 6px rgba(0,0,0,.25)}
 .checkmark{width:44px;height:44px}
 .checkmark path{fill:none;stroke:var(--teal);stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
@@ -177,6 +180,7 @@ const SCENES = [
           <div class="rule" style="width:360px;margin:28px 0 24px"></div>
           <div class="sub">纸卡、图表、红笔圈注，一镜只讲一件事。</div>
           <div class="en" style="margin-top:32px;font-size:22px;color:var(--ink-soft);letter-spacing:.08em">SERIF · MONO · PAPER COLLAGE</div>
+          <div class="paperclip"></div>
         </div>
         <div class="sheet graph" data-el="chart" style="left:1020px;top:200px;width:760px;height:520px;padding:42px 44px;--rot:1.6deg">
           <div class="en" style="font-size:20px;color:var(--ink-soft);letter-spacing:.12em">RECOVERY COST</div>
@@ -195,7 +199,6 @@ const SCENES = [
         <div class="sticky" data-el="note" style="left:760px;top:650px;width:330px;height:150px;--rot:-2.5deg">
           <div class="hand" style="font-size:28px">别忘了：纸面要有影子</div>
         </div>
-        <div class="paperclip" style="left:1000px;top:160px"></div>
       </div>`,
     paint(root, t, cues, dur) {
       const c = (k, d = 0) => (cues[k] ?? k * 2) + d;

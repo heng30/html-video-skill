@@ -1,12 +1,12 @@
 ---
 name: html-video
-description: 文章 URL → 解说视频。抓正文与配图、逐段演讲稿、分句、克隆配音、裁剪静音、逐帧动效动画，只产出带字幕的 final.mp4。两个人审断点与断点续跑。
+description: 文章 URL → 解说视频。抓正文与配图、逐段演讲稿、分句、克隆配音、裁剪静音、逐帧动效动画，产出带字幕的 final.mp4 与三种比例封面。两个人审断点与断点续跑。
 disable-model-invocation: true
 ---
 
 # html-video：文章 URL → 解说视频
 
-一条流水线，两个人工断点，**只产出逐帧动效成片 `final.mp4`（已烧字幕）**。流程：`fetch` → `script` → `review-script` → `speech` → `review-speech` → `tts-text` → `tts` → `motion`（写出 `shots.json`、`motion.html`，渲染并烧字幕成 `final.mp4`）。所有中间产物落盘，任何一步失败都能从断点续跑。工具用 `$HV`（`html-video-toolbox`）的 `state` / `check` / `tts` / `asr` / `motion` 子命令。
+一条流水线，两个人工断点，**只产出逐帧动效成片 `final.mp4`（已烧字幕）**。流程：`fetch` → `script` → `review-script` → `speech` → `review-speech` → `tts-text` → `tts` → `motion`（写出 `shots.json`、`motion.html`，渲染并烧字幕成 `final.mp4`，并生成三尺寸封面）。所有中间产物落盘，任何一步失败都能从断点续跑。工具用 `$HV`（`html-video-toolbox`）的 `state` / `check` / `tts` / `asr` / `motion` 子命令。
 
 **定位：粗剪。** 分句按语义走，不为了短视频节奏硬切。唯一交付成片 `final.mp4` 交付时已带字幕。
 
@@ -27,7 +27,7 @@ disable-model-invocation: true
 | `review-speech` | 无（人工断点） | 人 |
 | `tts-text` | `speech.tts.txt` | agent（LLM 转口语稿 + 数字读法二次检查 + 多音字同音替换），替换表交人工核对后才 `state done` |
 | `tts` | `voice/`、`subs/final.srt`、`voice/asr.json` | `tts`（合成 + 体检重做）+ `asr`（逐句回听校验） |
-| `motion` | `shots.json`、`motion.html`、`final.ass`、`final.mp4`（**已烧字幕，唯一成片**） | agent 写画面 + `motion` 逐帧渲染 + 烧字幕 |
+| `motion` | `shots.json`、`motion.html`、`final.ass`、`final.mp4`（**已烧字幕，唯一成片**）、`cover.html`、`cover-16x9.png`、`cover-4x3.png`、`cover-3x4.png` | agent 写画面 + `motion` 逐帧渲染 + 烧字幕 + 渲染封面 |
 
 
 ## 目录
@@ -62,6 +62,10 @@ disable-model-invocation: true
 ├── shots/                 # 仅在动效版确实要外部素材时才建（默认不建）
 ├── .motion/               # motion 的逐镜头中间产物 shot-01.mp4 …（可删，删了会重渲）
 │   └── final-nosub.mp4    # 无字幕母版（重烧字幕的唯一来源，不要删）
+├── cover.html             # 封面排版（从 template/cover-paper.html 复制并替换文案/素材）
+├── cover-16x9.png         # 封面 16:9 · 1920×1080
+├── cover-4x3.png          # 封面 4:3 · 1600×1200
+├── cover-3x4.png          # 封面 3:4 · 1080×1440
 ├── final.mp4              # 唯一成片（**已烧字幕**，必做产物）
 └── progress.json          # 断点状态
 ```
@@ -505,6 +509,8 @@ EOF
 
 字体名必须用 `Noto Sans CJK SC`（`fonts/NotoSansCJK-VF.otf.ttc` 内含该 family），`fontsdir` 指向 `<slug>/fonts/`。烧录命令见 §9.5，只烧 `final.mp4`。
 
+**字幕行尾的 `)` / `）` 必须保留。** `tts` 生成 `subs/final.srt` 时只删行尾句读标点 `。，；：、！？!?,.;:`，不会删除行尾的 `)` / `）`（`)。` / `)，` 会变成 `)`）。只有在旧版工具仍出现括号丢失时才需要手工重建 `subs/final.srt`：时间轴取 `voice/timeline.json` 的 `start_ms` / `end_ms`，文本按「只删行尾句读标点、保留 `)` / `）`」处理，再拷 `final.srt`、生成 `final.ass`。若 `speech.txt` 有行以 `)` / `）` 结尾，`tts` 跑完后仍要确认 `subs/final.srt` 里那个括号还在；烧完 `final.mp4` 再抽一帧看字幕末尾。
+
 ## 9 · motion：逐帧动效版
 
 `motion` 是唯一的最终成片步骤：用 `voice/timeline.json` 与 `voice/full.wav` 逐帧渲染并合成为**唯一成片 `final.mp4`**（烧好字幕）。前置条件是 `tts` 与回听/体检已完成；`script.md` / `speech.txt` 沿用，不重写。
@@ -545,6 +551,7 @@ EOF
 - **原文图表与截图**进纸面图卡：一镜一图、原图 `object-fit:contain` 完整显示（可轻微缩放 0.95→1.0，不许 >1 避免裁切）；图注写「原文示意图：…」或口径；可在 `.figwrap` 上叠 `<svg class="overlay" viewBox="同原图">` 画红圈/下划线，坐标也对得上。评分表这类结构化表可重画，逐格核对原文的 ✓ / △ / ✕ 与总分。
 - **照片/logo/仓库卡片**做白边相纸卡（`.photo` + 半透明胶带 `.tape`），轻微旋转与投影，图片容器内缓推（scale ≤1）或滑入；不做满屏背景。
 - **红笔圈注是主语言**：重点词用红圈/下划线/箭头/勾；红迹用 SVG 路径描出（`.redraw` / `.draw`，形状带 `pathLength="1"`，由 `drawStrokes(el, p)` 按进度显示），不要只把整块颜色淡入。
+- **红笔只用来说事，不画装饰波浪线**：不要在每个纸卡、便签或贴纸条顶部画无意义的红色波浪线/长下划线；红笔圈注只圈或划当前这句正在讲的具体词、数字或图上的点，没有对应台词就不画。
 - **文字只做标题、标签与数据**：标题 ≤ 2 行，一镜 2–4 个视觉元素；不要整屏只放 8–10 行字，次要句子交给旁白和字幕。
 - **语义要对得上**：时间用清单/时间轴、体积对比用面积方块或条形、流程用步骤卡、文档用扫描页 + 高亮、收尾用牛皮纸封套/仓库卡片。
 - 镜头里的动画全部由 `t` / `cues` 计算，禁止 `@keyframes` / `transition` / `rAF` / `Date.now` / `Math.random`。
@@ -556,7 +563,7 @@ EOF
 - 台面 `surface`：`board`（深绿黑板）、`desk`（木桌）、`paper`（整页米纸）、`dark`（深绿数据底）、`scan`（扫描文档底）
 - 纸面与卡片：`.sheet`（加 `.frame` 双线框 / `.graph` 方格纸 / `.kraft` 牛皮纸 / `.dark` / `.scan`）、`.sticky` 芥末便签、`.photo` + `.tape` 相纸卡、`.figwrap` + `.overlay` 原文图卡、`.perf` 洞洞打孔条、`.doc` + `.hl` 文档高亮、`.tag` 红框标签、`.chip` 小标签
 - 文字：`.kicker` 红色等宽小标、`.title` 衬线大标题（深底加 `.on-dark`）、`.sub`、`.hand` 红笔手写体、`.num` 等宽大数字、`.rule` 横线、`c-red` / `c-teal` / `c-must` / `dim`
-- 手绘与装饰：`.redraw` / `.draw` 红笔描边（svg 或形状上直接加，配 `drawStrokes`）、`.checkmark` / `.crossmark`、`.paperclip`、`.pencil`
+- 手绘与装饰：`.redraw` / `.draw` 红笔描边（svg 或形状上直接加，配 `drawStrokes`）、`.checkmark` / `.crossmark`；`.paperclip` / `.pencil` 必须作为纸卡的子元素，不许放在 `.scene` 顶层当独立组件
 - 工具函数：`seg(t,a,b)`、`clamp`、`easeOut`、`easeInOut`、`easeBack`、`lerp`、`place(el, {x,y,rot,s,op})`、`drawStrokes(el, p)`；`defaultPaint` 可直接用 `data-cue` / `data-anim="rise|drop|left|right|stamp|draw|type"` 驱动通用元素
 
 `SCENES` 里每个镜头写 `{ surface, html, paint(root, t, cues, dur) }`；`html` 最外层必须包 `<div class="scene">`（整镜慢推由 `seek` 对该层做）。模板里已用两镜示例演示结构；按本片台词替换 `TL` / `SHOTS` / `SCENES`。
@@ -577,7 +584,7 @@ cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生�
 - **不画底部进度条**：底部 y>900 要留给烧录字幕；正文、卡片、图表都不进 y>900 的字幕带。
 - **台面与文字颜色配对**：纸面（`.sheet`/`.sticky`/`.photo`）上用 `var(--ink)` 深墨色；`board`/`dark` 台面上的裸文字用浅色（`.on-dark` 或 `#f4eedd`），别把深墨字直接放黑板/深绿底上。
 - **便签/贴纸用米白纸色（`var(--paper)` / `#f2e9d6`）配深墨字**：不要换成棕色牛皮纸或黄色/绿色底压深色字；深底卡片改用浅色字（模板 `.sticky` 与 `.sheet.kraft` 已统一米白底）。卡片与台面也要有明显色差：`paper`/`scan` 浅色纸卡别放 `paper`/`scan` 浅底上，遇到这些组合换台面为 `board` / `desk`；`--preview` 逐张确认文字清晰、卡片四边轮廓清楚。
-- **装饰件要压在纸卡边角上**：`paperclip`/`pencil` 等绝对定位坐标必须让本体跨在纸卡边缘（如纸卡 left+width 再减去 30–50px 重叠），不要把 left 正好设成卡片右边缘，否则装饰会掉到台面空白处；`--preview` 逐张核对位置。
+- **装饰件必须长在纸卡里，不要当独立组件**：`paperclip`/`pencil` 等装饰直接写成纸卡的子元素（放进 `.sheet` / `.sticky` / `.photo` 的 HTML 里），用卡片自身坐标系的 `right:-24px;top:32px` 之类负偏移让本体跨过卡片边缘，随卡片一起旋转/位移；**禁止把纸夹/铅笔作为顶层 `.scene` 组件用场景坐标（left/top）摆位置**，卡片位置一改或带旋转就会对不上、反复掉到台面空白处。`--preview` 逐张核对。
 - **字体路径不能改坏**：模板写 `url("fonts/…")`，复制 `<slug>/motion.html` 时确保 `<slug>/fonts/` 已从 `$SKILL/assets/fonts/` 复制齐全（Serif / Sans / Mono 三个 ttc）；缺字体会回落系统字体，字号和折行全变。
 - **图片必须完整显示，不得裁切**：原文配图、截图、仓库卡片一律 `object-fit:contain`；`.figwrap img` 本身按原比例，`.photo img` 容器内缩放在 `0.92→1` 之间，不要 >1；`.figwrap` 的 `overlay` SVG 的 `viewBox` 必须与图片一致（如 760×340），红圈坐标才叠得准。
 - **原文 SVG/图卡别用 CSS 改宽高比**：`.figwrap` 保持默认块宽，靠外层纸卡 padding 控制大小；字太小的原图（如 760×340 的多标注示意图）要放大到 800px 宽以上再进卡片，避免截图后看不清标注。
@@ -587,6 +594,7 @@ cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生�
 - **镜头开场不能空等**：至少一个纸卡/图像/红圈动画元素在第 1 句（cue 0）就出现并持续运动；其余元素按台词 cues 分批出现。两个元素间隔久时，已有图形/照片必须有连续变化（相纸缓推、圈注继续画、镜头轻推）。
 - **同音字替身不上屏**：`回吊`、`虫新` 这类只活在 `speech.tts.txt`，`motion.html` 只写本字 `回调` / `重新`。
 - **`window.__hv` 契约**必须在页面脚本里暴露 `count / select / seek / seeked`，`motion` 工具靠它逐帧 seek；写错就报 `page does not expose window.__hv`。
+- **流程箭头/连接符跟随目标条目出现**：步骤卡之间的 ↓ / → 不能从镜头开场就全部显示；每个箭头写 `data-cue` 为下一个条目（或右卡片）的 cue，配 `data-anim="drop"` / `"rise"` 与条目一起进场，由 `defaultPaint` 驱动。开场只允许当前入口条目可见。
 - **一个镜头 2–4 个视觉元素**，元素出场间隔按台词走，8–15 秒正常；旁白句子不上屏（字幕会重复一遍）。
 - **模板自带慢推与环境光**：`seek` 已经对 `.scene` 做小幅推近与平移，并绘制确定性的缓光/浮尘，避免长镜头被 `qa` 判 freeze；自定义 `paint` 不要再动 `.scene` 的 `transform`，也不要加 `@keyframes`/`rAF`。
 
@@ -637,7 +645,7 @@ $HV motion <slug> --only 3,5,7,11 --force
 全片渲染拼接出 `.motion/final-nosub.mp4` 后、**烧制 `final.mp4` 之前**，必须逐镜头重新对照字幕与画面，不能直接烧字幕交付。至少覆盖每个镜头 3 个时刻（首句开口、中段、末句开口），按 `voice/timeline.json` 与 `final.srt` 的时间戳抽帧检查：
 
 1. **符号位置**：红笔圈注、叉号、勾、下划线、箭头是否落在正确的文字/图表位置上。`.figwrap .overlay` 的 `viewBox` 要与原图坐标一致，CSS 元素与文字实际渲染位置对得上，不偏位、不压字、不指错对象。
-2. **出现时机**：符号、文字、便签、圈注不得早于对应字幕句出现。元素的 `data-cue` / `cues[k]` 必须钉在它对应的那句上，字幕还没出时不能提前显示；红圈/划线应从句开口附近才开始画。也不能晚到完全对不上。
+2. **出现时机**：符号、文字、便签、圈注不得早于对应字幕句出现。元素的 `data-cue` / `cues[k]` 必须钉在它对应的那句上，字幕还没出时不能提前显示；红圈/划线应从句开口附近才开始画。也不能晚到完全对不上。流程箭头/连接符必须与下一个条目同一 cue 进场，开场不得整条链路箭头全显。
 3. 发现错位或提前：改 `motion.html` → `$HV motion <slug> --only <镜头> --force` 补渲 → 重拼 `.motion/final-nosub.mp4` → 再抽帧复核通过，才能烧 `final.mp4`。
 
 复核方式：用 `ffmpeg -ss <句起点> -i .motion/final-nosub.mp4 -frames:v 1` 抽帧对照 `final.srt` 该句时间段，或叠加 `final.ass` 试烧后抽帧看圈注与字幕的相对位置。
@@ -659,11 +667,27 @@ ffmpeg -hide_banner -nostdin -y -i .motion/final-nosub.mp4 \
 
 不能 `-c:v copy`（烧字幕必须重编码）。**crf 用 21，不要用 18**：源已经是 crf 20 编过的，再降到 18 只会让文件怒张两三倍、画面不会更好。日志里要有 `fontselect: (Noto Sans CJK SC, 400, 0) -> ...`；抽一帧看底部字幕区域，白字黑描边在深浅背景上都可读就过。
 
+### 9.6 封面（16:9 / 4:3 / 3:4）
+
+`final.mp4` 完成后生成三张封面，与成片一起交付。封面沿用纸面拼贴风格：深绿黑板/木桌 + 米色纸卡 + 衬线中文 + 等宽英文标签 + 红笔圈注/下划线 + 白边相纸卡（logo、仓库卡片或原文配图），不铺满屏照片背景，不用暗色霓虹/粒子。
+
+```bash
+cp $SKILL/template/cover-paper.html <slug>/cover.html
+# 编辑 <slug>/cover.html：替换 kicker、标题、副标题、标签、便签、相纸卡图片与图注
+$SKILL/template/cover-render.sh <slug>
+```
+
+- 产物固定三张：`cover-16x9.png`（1920×1080）、`cover-4x3.png`（1600×1200）、`cover-3x4.png`（1080×1440）。
+- `cover.html` 的 `fonts/` 与 `assets/` 用 slug 内已复制的资源；没有 `fonts/` 就先把 `$SKILL/assets/fonts/` 复制进去。
+- 稿件内容必须来自本片 `title.md` / `script.md`：主标题用文章标题或版本名，副标题用 1–3 个核心主题词，标签 2–4 个，便签写一句核心卖点；素材用本片 `assets/` 的真实图片，不编造 logo 或数据。文字不超出纸卡、不互相压字。
+- 渲染后逐张打开 PNG 检查：尺寸正确（`file cover-*.png`）、字体已加载、标题/标签/便签清晰且四边不裁切。
+- `cover-render.sh` 需要 `CHROME_PATH`（找不到 chromium/chrome 时显式 `export CHROME_PATH=$(command -v brave)` 或指定 Chromium 路径）。
+
 **字幕改字不用重跑语音。** 发现字幕里是口语读法（`点 rs`、`下划线`）、或就是句子写错了，按这个顺序重做即可，`voice/full.wav` 一个字节不动：
 
 1. 改 `speech.txt` 里那几行（只改文本，不改行数、不改断行）
 2. 同步 `voice/timeline.json` 对应条目的 `text` 字段（**时间戳与 `tts_text` 不动**）；用脚本按行号配对，不要手改 JSON
-3. 按 §7 的 `strip_tail_punct` 规则（只删行尾句读标点 `。，；：、！？!?,.;:`；**行尾的 `)` / `）` 是有效字符，不要删**）重算 `subs/final.srt`，拷成 `final.srt`
+3. 按 `strip_tail_punct` 规则（只删行尾句读标点 `。，；：、！？!?,.;:`；**行尾的 `)` / `）` 是有效字符，不要删**）重算 `subs/final.srt`，拷成 `final.srt`（当前 `tts` 已自动保留括号；仅手工改字时走这一步）
 4. 从 `final.srt` 重生 `final.ass`（§8 的脚本，`FONT_SIZE 80` / `MARGIN_V 30`）
 5. 从 `.motion/final-nosub.mp4` 重烧 `final.mp4`
 6. 抽帧确认改的那两句（用 `grep -n` 从 `final.srt` 拿到行号，再按时间戳定位）
@@ -707,8 +731,10 @@ ffmpeg -hide_banner -nostdin -y -i .motion/final-nosub.mp4 \
 - 动效版**一个镜头 2–4 个视觉元素**（纸卡、图卡、相纸、便签、清单等），标题 ≤ 2 行；讲稿里次要的句子交给人声和字幕，不把整段旁白搬上屏；元素多了就拆镜头，不要往一屏里堆。
 - 动效版画面必须用图形/图像动画表达台词：**禁止整镜只有标题/卡片的淡入上移**；原文图表原样进纸面图卡（一镜一图、contain、图注写口径、可叠红圈/下划线），其余镜头用联网素材（logo、产品照片、仓库卡片、截图等）做白边相纸卡；没有原文配图的镜头至少补 1 张外部素材、整片至少 4 张；`--preview` 两帧必须能看出图形/图像内容变化。
 - 动效版的 `data-cue` **只按台词内容钉，不许为了凑间隔提前**；元素间隔 8–15 秒属于正常，已有元素/相纸/镜头慢推和环境光一直在动。
+- 不要在纸卡、便签、贴纸条顶部画装饰性红色波浪线/长下划线；红笔圈注必须指向当前台词对应的词、数字或图上位置。流程箭头/连接符必须绑定下一个条目的 `data-cue`，随新条目出现，不能开场全部显示。
+- **纸夹/铅笔/胶带等装饰是卡片的子元素**：直接写在对应 `.sheet` / `.sticky` / `.photo` 内部，用相对卡片的 `right/top` 负偏移压在边角；**禁止作为 `.scene` 顶层独立组件用场景 left/top 摆放**，否则卡片移动或旋转后就会掉在台面空白处。
 - **烧制 `final.mp4` 前必做 §9.4.1 复核**：从 `.motion/final-nosub.mp4` 对照 `final.srt` / `timeline.json` 抽帧检查每个镜头，确认红笔圈注/叉号/勾/下划线/箭头落在正确位置，且符号与文字不早于对应字幕句出现；有错先改 `motion.html` 并 `--only <镜头> --force` 补渲重拼，复核通过才烧字幕。
-- `motion` 是唯一的最终成片步骤，不是可选项：交付必须齐 `shots.json`、`motion.html`、`final.mp4`。**动效版必须用 `template/motion-paper.html` 的纸面拼贴风格：黑板/木桌/米纸/牛皮纸 + 衬线中文 + 等宽英文标签 + 红笔手绘圈注（圆圈、下划线、勾、便签）；原文图表/截图走纸面图卡（一镜一图、contain、图注写口径、数字逐格核对），照片/仓库卡片走白边相纸卡，不铺满屏照片背景、不用暗色霓虹/粒子/二进制雨/扫描光条**；每镜 2–4 个视觉元素、不能整镜只有文字淡入；不画底部进度条，正文避开 y>900 的字幕带；禁止同音字替身上屏。渲完必须逐镜头抽帧看图，发现问题用 `--only <镜头> --force` 补渲。
+- `motion` 是唯一的最终成片步骤，不是可选项：交付必须齐 `shots.json`、`motion.html`、`final.mp4`、`cover.html` 和 `cover-16x9.png` / `cover-4x3.png` / `cover-3x4.png` 三张封面（§9.6）。**动效版必须用 `template/motion-paper.html` 的纸面拼贴风格：黑板/木桌/米纸/牛皮纸 + 衬线中文 + 等宽英文标签 + 红笔手绘圈注（圆圈、下划线、勾、便签）；原文图表/截图走纸面图卡（一镜一图、contain、图注写口径、数字逐格核对），照片/仓库卡片走白边相纸卡，不铺满屏照片背景、不用暗色霓虹/粒子/二进制雨/扫描光条**；每镜 2–4 个视觉元素、不能整镜只有文字淡入；不画底部进度条，正文避开 y>900 的字幕带；禁止同音字替身上屏。渲完必须逐镜头抽帧看图，发现问题用 `--only <镜头> --force` 补渲。
 - 任何一步失败先看 `$HV state status`，不要从头重跑。
 
 ## 故障处理
@@ -739,9 +765,11 @@ ffmpeg -hide_banner -nostdin -y -i .motion/final-nosub.mp4 \
 | 动效版整镜只有文字淡入/上移，或全程纯色块+文字、缺少纸面素材 | 缺图形/图像动画：原文图表进纸面图卡并叠红笔圈注；其余镜头联网下载 logo/产品照片/仓库卡片等素材到 `assets/`（无原文配图镜头至少 1 张、整片至少 4 张），做白边相纸卡/缓推/便签盖章动画；`--preview` 两帧确认内容在变，改完 `--only N --force` 补渲 |
 | 画面串上「回吊」「虫新」这类字 | 同音字替身从 `speech.tts.txt` 拷进了画面文字；改回本字，替身只留在配音稿里 |
 | 红笔圈注/叉号/下划线/箭头位置不对，或符号/文本早于对应字幕出现 | 按 §9.4.1 对照 `final.srt` / `timeline.json` 抽帧复核：改 `motion.html` 的坐标、`viewBox` 与 `data-cue`/`cues[k]`，`--only <镜头> --force` 补渲并重拼 `.motion/final-nosub.mp4`，复查通过再烧 `final.mp4` |
+| 每个纸卡/便签上有一条装饰性红色波浪线或长下划线 | 删掉不指向具体内容的红线，只保留对应这句台词的红圈/下划线；改完 `--only <镜头> --force` 补渲并重拼重烧 |
+| 流程箭头一开场全部显示，或比对应条目早出现 | 每个箭头写 `data-cue` 等于下一个条目（或右卡片）的 cue，并用 `data-anim="drop"` / `"rise"`；改完 `--only <镜头> --force` 补渲并重拼重烧 |
 | 图片上的红圈/下划线画偏或全黑 | `.figwrap .overlay` 的 `viewBox` 没和原图一致（如 760×340），或形状漏了 `pathLength="1"` 导致描边填充；改 overlay 坐标系并给形状加 `class="redraw"` + `pathLength="1"`，用 `drawStrokes` 驱动 |
 | 图注、便签或清单互相压字 | 按 §9.3 重新排纸卡坐标，卡片底边留在 y≤880，且便签不要压住 `.figcap`；`--preview` 复核后 `--only <镜头> --force` 补渲 |
-| 纸夹/铅笔等装饰掉在台面空白处或不在纸卡边角 | `paperclip`/`pencil` 的 `left/top` 没算进卡片宽高或没留重叠（如 `left` 正好等于纸卡右边缘）；把坐标移回卡片边角并让本体跨过边缘，`--preview` 复核后 `--only <镜头> --force` 补渲 |
+| 纸夹/铅笔等装饰掉在台面空白处或不在纸卡边角 | 根因是装饰被写成 `.scene` 顶层独立组件、用场景坐标猜位置；把 `.paperclip`/`.pencil` 移进对应大卡片内部作为子元素，用相对卡片的 `right/top` 负偏移压在边角并随卡片一起变换；`--preview` 复核后 `--only <镜头> --force` 补渲 |
 | 便签/纸卡上的字看不清，或卡片与台面同色 | 便签/黑字卡片用了棕色或黄绿色底（深色字压深底），或卡片与台面色差不够（浅色纸卡放浅色 `paper`/`scan` 台面）；按 §9.3 换成米白纸色底配深墨字（或深底配浅色字）并拉开卡片与台面色差，`--preview` 逐张确认文字清晰、四边轮廓清楚后 `--only <镜头> --force` 补渲 |
 | `state done speech` 报 `prerequisite steps not done: review-script` | 先 `state done review-script`；`speech.txt` 可以先写，状态只能按顺序推 |
 | 5–8 字短句的音色分数反复不收敛 | 短句的音色指纹本身不稳（5 个字只够提一点点特征），5 个 take 后按实测分布调 `--min-timbre`（如 0.73）并写进报告，不要无限重做 |
@@ -758,11 +786,14 @@ ffmpeg -hide_banner -nostdin -y -i .motion/final-nosub.mp4 \
 | 动效版的节点全挤在左上角、下半屏一片空 | `flow` 的 `lane` 摆大了。换 `split`（一发多）或 `four`（并列动线），别硬调坐标 |
 | `four` 镜头的三个点最后叠成一个黑疙瘩 | `mode` 用了 `converge`。要表达快慢或落后改成 `race`，改完 `--only <镜头> --force` 补渲 |
 | `--only 8 --force` 补渲完，成片还是老的 | 单独补渲只更新 `.motion/shot-08.mp4`，还要不带 `--only` 再跑一次 `$HV motion <slug> --out …` 重新拼接（会打印 `rendered: 0`，正常），然后重烧字幕 |
+| 封面缺少某张 PNG 或尺寸不对 | 跑 `$SKILL/template/cover-render.sh <slug>` 生成 `cover-16x9.png` / `cover-4x3.png` / `cover-3x4.png`（1920×1080 / 1600×1200 / 1080×1440），用 `file cover-*.png` 核对 |
+| 封面字体回退或文字被裁切 | 确认 `<slug>/fonts/` 已有三个 ttc、`cover.html` 用 `url("fonts/…")`；调整 `cover-paper.html` 对应比例的 `.title` / `.sub` 字号或换行后重渲 |
 | `motion` 渲染很慢 | 正常：每帧约 50ms。`--only` 分段渲，或 `--fps 20` 换速度 |
 | `motion` 成片比音轨短 0.4s | `xfade` 的 offset 没把最后一段多渲染的尾巴算进去；检查 `motion.rs` 的 `tail` 是否对所有镜头（含末镜）都生效 |
 | 旁白在念曲线/时序图，画面只有数字条或行表 | 缺纸面图卡镜头：原文有数据图表、示意图、架构图就必须放原图（一镜一图 + 图注口径 + 红圈/下划线按句画） |
 | 同一份 `motion.html` 渲两次画面不一样 | 模板里混进了读时钟的动画（`@keyframes` / `transition` / `rAF` / `Date.now` / `Math.random`），改回只用 `t` 与 `cues` 计算 |
 | 烧字幕时 ffmpeg 前台卡住不动 | 不是转码慢：缺 `-nostdin` 时 ffmpeg 卡在等 stdin。加 `-nostdin` 并丢 `background_bash` 重跑；同样命令后台几十秒完成 |
+| 字幕行尾的 `)` / `）` 被吞掉（如 `.work(1).returns(2`） | 旧版 `tts` 的 `strip_tail_punct` 会删行尾括号；当前工具已修复，只删行尾句读标点并保留 `)` / `）`。若仍出现，先确认二进制是新版；必须手工修时按 §8 规则重建 `subs/final.srt`、拷贝 `final.srt`、重生 `final.ass`、重烧 `final.mp4`，不要重跑语音 |
 | 字幕里出现「冒号冒号」「点 rs」「下划线」这类口语读法 | `speech.txt` 混进了 TTS 读法（它是字幕源，应写符号原样）。按 §9.5 的「字幕改字不用重跑语音」流程重做，`voice/full.wav` 不动 |
 | `speech.tts.txt` 里出现「冒号冒号」 | 双冒号不该读出来：删掉「冒号冒号」，改成空格分隔（`mem::transmute` → `mem transmute`）；`check tts-text` 后重合成涉及的那几句 |
 | 烧字幕字号/边距离谱（巨大或贴角） | SRT 直接进 `subtitles` 滤镜时按 384×288 默认 PlayRes 缩放，`force_style` 数值失真。走 `final.srt` → `final.ass` 转换，显式写 `PlayResX: 1920` / `PlayResY: 1080` |

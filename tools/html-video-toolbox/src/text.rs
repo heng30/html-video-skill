@@ -37,10 +37,10 @@ pub fn read_sentences(path: &Path) -> Result<Vec<Sentence>> {
     Ok(sentences)
 }
 
-/// 字幕行尾去掉句读标点，否则拖尾标点在屏幕上很突兀。
+/// 字幕行尾去掉句读标点，否则拖尾标点在屏幕上很突兀；右括号是有效字符，不能删。
 pub fn strip_tail_punct(text: &str) -> &str {
-    let trimmed = text.trim_end_matches(|c: char| "。，；：、！？!?,.;:".contains(c));
-    trimmed.trim_end_matches(['—', '-', '）', ')'])
+    text.trim_end_matches(|c: char| "。，；：、！？!?,.;:".contains(c))
+        .trim_end_matches(['—', '-'])
 }
 
 pub fn squeeze(text: &str) -> String {
@@ -115,7 +115,17 @@ pub fn write_json(path: &Path, value: &Value) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::speech_units;
+    use super::{speech_units, strip_tail_punct};
+
+    #[test]
+    fn strip_tail_punct_keeps_closing_parentheses() {
+        assert_eq!(strip_tail_punct("句子。"), "句子");
+        assert_eq!(strip_tail_punct("foo(bar)"), "foo(bar)");
+        assert_eq!(strip_tail_punct("foo(bar)。"), "foo(bar)");
+        assert_eq!(strip_tail_punct("foo(bar)，"), "foo(bar)");
+        assert_eq!(strip_tail_punct("foo(bar)）"), "foo(bar)）");
+        assert_eq!(strip_tail_punct("foo(bar)—"), "foo(bar)");
+    }
 
     #[test]
     fn english_word_counts_as_one_unit() {
