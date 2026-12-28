@@ -552,6 +552,7 @@ EOF
 - **照片/logo/仓库卡片**做白边相纸卡（`.photo` + 半透明胶带 `.tape`），轻微旋转与投影，图片容器内缓推（scale ≤1）或滑入；不做满屏背景。
 - **红笔圈注是主语言**：重点词用红圈/下划线/箭头/勾；红迹用 SVG 路径描出（`.redraw` / `.draw`，形状带 `pathLength="1"`，由 `drawStrokes(el, p)` 按进度显示），不要只把整块颜色淡入。
 - **红笔只用来说事，不画装饰波浪线**：不要在每个纸卡、便签或贴纸条顶部画无意义的红色波浪线/长下划线；红笔圈注只圈或划当前这句正在讲的具体词、数字或图上的点，没有对应台词就不画。
+- **圆圈必须闭合、下划线不能压到字**：圆圈一律用 `<ellipse>` / `<circle>`，或首尾相接且带 `Z` 的闭合 `<path>`；`drawStrokes` 结算时要把 `stroke-dasharray` 设回 `none`，避免闭合处留缝。下划线的 SVG/path 要放在文字墨迹底边下方（可见描边上沿低于墨迹底边至少 2px），不要压到字形；按 §9.4 的体检脚本检查，不靠肉眼估。
 - **文字只做标题、标签与数据**：标题 ≤ 2 行，一镜 2–4 个视觉元素；不要整屏只放 8–10 行字，次要句子交给旁白和字幕。
 - **语义要对得上**：时间用清单/时间轴、体积对比用面积方块或条形、流程用步骤卡、文档用扫描页 + 高亮、收尾用牛皮纸封套/仓库卡片。
 - 镜头里的动画全部由 `t` / `cues` 计算，禁止 `@keyframes` / `transition` / `rAF` / `Date.now` / `Math.random`。
@@ -589,6 +590,7 @@ cp $SKILL/template/motion-build.sh <slug>/      # 一键重建：渲染 → 生�
 - **图片必须完整显示，不得裁切**：原文配图、截图、仓库卡片一律 `object-fit:contain`；`.figwrap img` 本身按原比例，`.photo img` 容器内缩放在 `0.92→1` 之间，不要 >1；`.figwrap` 的 `overlay` SVG 的 `viewBox` 必须与图片一致（如 760×340），红圈坐标才叠得准。
 - **原文 SVG/图卡别用 CSS 改宽高比**：`.figwrap` 保持默认块宽，靠外层纸卡 padding 控制大小；字太小的原图（如 760×340 的多标注示意图）要放大到 800px 宽以上再进卡片，避免截图后看不清标注。
 - **红笔描边从无到有**：给 SVG 形状加 `pathLength="1"` 与 `class="redraw"`（或父 svg 加 `class="draw"`），`drawStrokes(el, easeInOut(seg(t,start,end)))` 会在进度 0 时隐藏、1 时画完；直接写死 `stroke-dashoffset` 不随 `t` 变会冻住或全黑。`ellipse` 直接加 `class="redraw"` 也生效（模板 CSS 已覆盖）。
+- **圆闭合、线不压字**：模板 `drawStrokes` 在 `p>=0.999` 时把 `stroke-dasharray` 设为 `none`；画圈只用 `ellipse`/`circle` 或带 `Z` 的闭合 path，不要用开放弧线冒充圆。下划线 path 放到文字墨迹底边以下，不能穿过字形。自定义路径圆标 `data-mark="circle"`、下划线标 `data-mark="underline"`，供 `template/motion-mark-audit.py` 识别。
 - **便签/卡片别盖住图注和字幕**：`.sticky` 落在图卡右下或纸卡边缘可以，但不要压住 `.figcap` 文字；所有卡片底边留在 y≤880，`--preview` 时逐张核对。
 - **不能只动透明度**：每个元素除了 `opacity` 还要有真实形态变化（卡片滑入+旋转、红圈 `drawStrokes`、条宽/比例生长、数字计数、照片缓推、便签盖章）；`--preview` 两张静帧要能看出内容/形态在变，不能只是淡入了一半。
 - **镜头开场不能空等**：至少一个纸卡/图像/红圈动画元素在第 1 句（cue 0）就出现并持续运动；其余元素按台词 cues 分批出现。两个元素间隔久时，已有图形/照片必须有连续变化（相纸缓推、圈注继续画、镜头轻推）。
@@ -606,6 +608,26 @@ $HV motion <slug> --out .motion/final-nosub.mp4   # 再跑全片（无字幕母�
 ```
 
 **先 `--preview` 再全片。** `--preview` 只渲每镜头 25% / 70% 两个时刻的 PNG，不编码、不碰 `.motion/shot-NN.mp4`，几秒钟就能看出排版崩没崩；报告里点了名的镜头就是两张静帧完全一样（动效根本没动）。逐张看完 PNG 再开全量渲染，别用十几分钟的成片当第一份验收。
+
+**圈注几何体检（必做，`motion.html` 写完、`--preview`/全片渲染前跑一次）。** 专门拦「圆圈没闭合」和「下划线压到字」这两类高频错误：
+
+```bash
+python3 $SKILL/template/motion-mark-audit.py <slug>
+```
+
+脚本用 headless 浏览器逐个镜头把时间线 seek 到落定状态，对每个 `.mk` / `[data-mark]` 标记做几何检查：
+- **圆圈闭合**：`ellipse`/`circle` 结算时 `stroke-dashoffset` 必须 ≈0（画完）且 `stroke-dasharray` 为 `none`（否则闭合处有缝）；`path` 圆必须带 `Z` 或首尾点距离 ≤ 周长 2.5%。同时能发现 `data-cue + data-dur` 超出镜头尾巴、圆只画了半圈的情况。
+- **下划线不压字**：用 Range + canvas `measureText` 算文字墨迹底边（`actualBoundingBoxDescent`），要求下划线描边的可见上沿（bbox top − strokeWidth/2）低于墨迹底边至少 1.5px；否则报 `underline_overlaps_text` 并给出超过像素数。
+- 输出 `ok: true` 才允许往下走；`ok: false` 时按 `shot/cue/global/text/type` 逐条改 `motion.html`（圆换 `ellipse/circle` 或闭合 path，下划线整体下移），重跑直到 `ok: true`。脚本只做几何硬门槛，圆圈是否圈到正确对象、图上的红圈位置仍要按下面的坐标流程和抽帧人工复核。
+
+**圈注/划线位置逐个量过再全片渲染（必做）。** 红圈/下划线不能凭感觉写坐标，`--preview` 的 25%/70% 也覆盖不到所有 `data-cue` 较晚的标记，必须按下面流程把 `motion.html` 里每一个红笔标记都验一遍：
+
+1. **列清单**：grep `motion.html` 里所有画圈/划线的元素（`mk(...)`、`redraw`、`data-anim="draw"`、`overlay` 等），逐个记下它对应的 `data-cue` 句子以及该句要圈/划的目标文字或图表位置。
+2. **量真实位置**：不要拿卡片左上角加肉眼估算的偏移当坐标。用 headless 浏览器打开一份注入测量脚本的 `motion.html` 副本，对每个目标用 `Range` 包住目标文字（或读取目标 `.hl`/`.chip`/`.tag` 等元素）取 `getBoundingClientRect()`，量出目标在 1920×1080 里的真实 x/y/w/h。测量前把 `.scene` 的 transform 清成 `none`，并让元素动画走到结束状态（`seek(999)`），量到的才是落定后的位置。
+3. **坐标算法与 SVG 缩放**：按目标矩形四边各放 10–16px 余量得到圈/划线盒。若用固定 `viewBox`（如 `0 0 100 40`）的 SVG，注意默认 `preserveAspectRatio="xMidYMid meet"` 会按比例缩放并居中，实际圆心/半径不等于元素盒；要么给每个标记用像素级的 `viewBox="0 0 w h"`（`d` 直接按 `w/h` 算，盒=可见范围），要么把 meet 缩放算进去，写完拿截图核对。
+4. **逐个在开口时刻抽图复核**：对每个带标记的镜头，在它那条 `data-cue` 的句子开口后 1–1.5 秒截图（用 `motion.html?shot=N&t=<相对秒>` + 浏览器 `--screenshot`，不必等全片渲染），跟该句台词逐句对照：圈/划是否完整套住目标词、数字或图上位置，是否落在空处、压到别的行、漏掉一侧、圈错对象（尤其同一屏有多个同名/同行元素时）。所有带标记的镜头全部看过、有问题改坐标重截，直到逐张通过才允许全片渲染。
+5. **红线语义也要对**：标记对应的必须是当前 `data-cue` 那句台词讲的词/数字/图表点；同一句点出多个并列项（如两个 trait 声明、两个方法名）可以各画一个圈或画一个包住两者的圈，但不要圈到下一句才出现的内容。
+
 
 逐镜头独立渲染：`seek(t) → 截图 → ffmpeg 编码单镜头 mp4`，编完即删帧序列，最后 `xfade` 交叉溶解拼接 + 挂 `voice/full.wav` 出 `final.mp4`。帧边界按累积毫秒算，不是每镜头各自取整，所以音画不会随镜头数漂移。
 
@@ -625,7 +647,7 @@ $HV motion <slug> --out .motion/final-nosub.mp4   # 再跑全片（无字幕母�
 
 `motion` 是 `state` 状态机的最后一步（前置 `tts` 已完成）。改 `motion.html` 后重跑 `$HV motion <slug> --force` 即可；无语音试片可加 `--mute`（timeline 仍需存在，只是不挂 `voice/full.wav`）。
 
-**渲完必须逐镜头抽帧自查，不能只看首帧。** 配图加进去之后版式很容易被挤坏，而且都是局部问题：
+**渲完必须逐镜头抽帧自查，而且「划线和打圈动画帧必查」，不能只看首帧或只抽查几个时间点。** 配图加进去之后版式很容易被挤坏，而且都是局部问题：
 
 ```bash
 mkdir -p /tmp/chk
@@ -640,13 +662,17 @@ done
 $HV motion <slug> --only 3,5,7,11 --force
 ```
 
+**每一个划线和打圈的动画帧都必须检查（必查，不能只抽查少数镜头）。** 先 grep `motion.html` 列出全部红笔标记（`redraw` / `data-anim="draw"` / `overlay`），逐个取它的 `data-cue` 句子时间，在 `.motion/final-nosub.mp4` 上用 `ffmpeg -ss <cue+偏移>` 抽帧：至少抽 `cue+0.15s`、`cue+0.45s`、`cue+0.75s`、`cue+1.1s`（或动画中段的 3 个以上时刻），确认该标记从无到有、笔画逐步描出，不是整条突然出现。有一处是突然出现/完全没动画，就判定不过，必须改到所有标记都有可见的逐帧描出过程。动画时长建议 `data-dur="1.1"` 左右，太短（如 0.65s）在 25fps 下看起来接近弹出。
+
 ### 9.4.1 烧字幕前复核：字幕与动效时机/位置（必做）
 
 全片渲染拼接出 `.motion/final-nosub.mp4` 后、**烧制 `final.mp4` 之前**，必须逐镜头重新对照字幕与画面，不能直接烧字幕交付。至少覆盖每个镜头 3 个时刻（首句开口、中段、末句开口），按 `voice/timeline.json` 与 `final.srt` 的时间戳抽帧检查：
 
-1. **符号位置**：红笔圈注、叉号、勾、下划线、箭头是否落在正确的文字/图表位置上。`.figwrap .overlay` 的 `viewBox` 要与原图坐标一致，CSS 元素与文字实际渲染位置对得上，不偏位、不压字、不指错对象。
-2. **出现时机**：符号、文字、便签、圈注不得早于对应字幕句出现。元素的 `data-cue` / `cues[k]` 必须钉在它对应的那句上，字幕还没出时不能提前显示；红圈/划线应从句开口附近才开始画。也不能晚到完全对不上。流程箭头/连接符必须与下一个条目同一 cue 进场，开场不得整条链路箭头全显。
-3. 发现错位或提前：改 `motion.html` → `$HV motion <slug> --only <镜头> --force` 补渲 → 重拼 `.motion/final-nosub.mp4` → 再抽帧复核通过，才能烧 `final.mp4`。
+1. **圆圈闭合、下划线不压字（硬门槛）**：先跑 `python3 $SKILL/template/motion-mark-audit.py <slug>`，必须 `ok: true`；再在 `final-nosub.mp4` 上对每个标记抽 `cue+1.5s` 原尺寸帧（缩略图看不清闭合缝/压字），确认圆圈首尾合上、下划线不碰字形。脚本报 `circle_not_closed` / `circle_seam_gap` / `circle_path_not_closed` / `underline_overlaps_text` 时先改 `motion.html`，再补渲重拼。
+2. **符号位置**：红笔圈注、叉号、勾、下划线、箭头是否落在正确的文字/图表位置上。`.figwrap .overlay` 的 `viewBox` 要与原图坐标一致，CSS 元素与文字实际渲染位置对得上，不偏位、不压字、不指错对象。
+3. **出现时机**：符号、文字、便签、圈注不得早于对应字幕句出现。元素的 `data-cue` / `cues[k]` 必须钉在它对应的那句上，字幕还没出时不能提前显示；红圈/划线应从句开口附近才开始画。也不能晚到完全对不上。流程箭头/连接符必须与下一个条目同一 cue 进场，开场不得整条链路箭头全显。
+4. **划线和打圈动画帧必查（不能只看落定帧）**：逐个红笔标记在 `final-nosub.mp4` 上抽 `cue+0.15s` / `+0.45s` / `+0.75s` / `+1.1s` 多帧，确认 `drawStrokes` 的描边逐帧推进（第一帧只有部分弧线/线段，随后补齐），不是一帧内整条跳出。所有标记都要查完，不能只抽查个别镜头。
+5. 发现错位、提前或没有描出动画：改 `motion.html` → `$HV motion <slug> --only <镜头> --force` 补渲 → 重拼 `.motion/final-nosub.mp4` → 再抽帧复核通过，才能烧 `final.mp4`。
 
 复核方式：用 `ffmpeg -ss <句起点> -i .motion/final-nosub.mp4 -frames:v 1` 抽帧对照 `final.srt` 该句时间段，或叠加 `final.ass` 试烧后抽帧看圈注与字幕的相对位置。
 
@@ -732,9 +758,11 @@ $SKILL/template/cover-render.sh <slug>
 - 动效版画面必须用图形/图像动画表达台词：**禁止整镜只有标题/卡片的淡入上移**；原文图表原样进纸面图卡（一镜一图、contain、图注写口径、可叠红圈/下划线），其余镜头用联网素材（logo、产品照片、仓库卡片、截图等）做白边相纸卡；没有原文配图的镜头至少补 1 张外部素材、整片至少 4 张；`--preview` 两帧必须能看出图形/图像内容变化。
 - 动效版的 `data-cue` **只按台词内容钉，不许为了凑间隔提前**；元素间隔 8–15 秒属于正常，已有元素/相纸/镜头慢推和环境光一直在动。
 - 不要在纸卡、便签、贴纸条顶部画装饰性红色波浪线/长下划线；红笔圈注必须指向当前台词对应的词、数字或图上位置。流程箭头/连接符必须绑定下一个条目的 `data-cue`，随新条目出现，不能开场全部显示。
+- **每一个红笔圈注/下划线在全片渲染前都要按 §9.4 的「圈注/划线位置逐个量过」流程量坐标、在对应 cue 抽图复核**：目标文字用 DOM `Range` 量真实 bbox，SVG 用像素级 `viewBox` 或算入 meet 缩放，不能凭感觉写坐标；圈到空处、邻行、错对象或压字一律重改重截。位置对了还不够，**划线和打圈动画帧必查**：逐个标记在渲染后抽 `cue+0.15s/+0.45s/+0.75s/+1.1s` 多帧，确认逐帧描出而不是突然出现。
 - **纸夹/铅笔/胶带等装饰是卡片的子元素**：直接写在对应 `.sheet` / `.sticky` / `.photo` 内部，用相对卡片的 `right/top` 负偏移压在边角；**禁止作为 `.scene` 顶层独立组件用场景 left/top 摆放**，否则卡片移动或旋转后就会掉在台面空白处。
-- **烧制 `final.mp4` 前必做 §9.4.1 复核**：从 `.motion/final-nosub.mp4` 对照 `final.srt` / `timeline.json` 抽帧检查每个镜头，确认红笔圈注/叉号/勾/下划线/箭头落在正确位置，且符号与文字不早于对应字幕句出现；有错先改 `motion.html` 并 `--only <镜头> --force` 补渲重拼，复核通过才烧字幕。
-- `motion` 是唯一的最终成片步骤，不是可选项：交付必须齐 `shots.json`、`motion.html`、`final.mp4`、`cover.html` 和 `cover-16x9.png` / `cover-4x3.png` / `cover-3x4.png` 三张封面（§9.6）。**动效版必须用 `template/motion-paper.html` 的纸面拼贴风格：黑板/木桌/米纸/牛皮纸 + 衬线中文 + 等宽英文标签 + 红笔手绘圈注（圆圈、下划线、勾、便签）；原文图表/截图走纸面图卡（一镜一图、contain、图注写口径、数字逐格核对），照片/仓库卡片走白边相纸卡，不铺满屏照片背景、不用暗色霓虹/粒子/二进制雨/扫描光条**；每镜 2–4 个视觉元素、不能整镜只有文字淡入；不画底部进度条，正文避开 y>900 的字幕带；禁止同音字替身上屏。渲完必须逐镜头抽帧看图，发现问题用 `--only <镜头> --force` 补渲。
+- **红圈必须闭环、下划线不得压字**：`motion.html` 写完后、全片渲染前必须跑 `python3 $SKILL/template/motion-mark-audit.py <slug>` 直到 `ok: true`（拦截未闭合的圈和压在文字上的下划线）；圆用 `ellipse`/`circle` 或带 `Z` 的闭合 path，模板 `drawStrokes` 结算时 `stroke-dasharray:none`；下划线描边可见上沿要在文字墨迹底边以下至少 2px。烧字幕前按 §9.4.1 再确认一次。
+- **烧制 `final.mp4` 前必做 §9.4.1 复核**：从 `.motion/final-nosub.mp4` 对照 `final.srt` / `timeline.json` 抽帧检查每个镜头，确认红笔圈注/叉号/勾/下划线/箭头落在正确位置，且符号与文字不早于对应字幕句出现；**每个划线和打圈的动画帧必查**（`cue+0.15s/+0.45s/+0.75s/+1.1s` 多帧确认逐帧描出，不能只抽查镜头或只看落定帧）；有错先改 `motion.html` 并 `--only <镜头> --force` 补渲重拼，复核通过才烧字幕。
+- `motion` 是唯一的最终成片步骤，不是可选项：交付必须齐 `shots.json`、`motion.html`、`final.mp4`、`cover.html` 和 `cover-16x9.png` / `cover-4x3.png` / `cover-3x4.png` 三张封面（§9.6）。**动效版必须用 `template/motion-paper.html` 的纸面拼贴风格：黑板/木桌/米纸/牛皮纸 + 衬线中文 + 等宽英文标签 + 红笔手绘圈注（圆圈、下划线、勾、便签）；原文图表/截图走纸面图卡（一镜一图、contain、图注写口径、数字逐格核对），照片/仓库卡片走白边相纸卡，不铺满屏照片背景、不用暗色霓虹/粒子/二进制雨/扫描光条**；每镜 2–4 个视觉元素、不能整镜只有文字淡入；不画底部进度条，正文避开 y>900 的字幕带；禁止同音字替身上屏。渲完必须逐镜头抽帧看图，且每个划线和打圈标记都要抽动画中段多帧确认逐帧描出（划线和打圈帧必查，不允许只抽查镜头），发现问题用 `--only <镜头> --force` 补渲。
 - 任何一步失败先看 `$HV state status`，不要从头重跑。
 
 ## 故障处理
@@ -764,10 +792,14 @@ $SKILL/template/cover-render.sh <slug>
 | 画面图片被截断、四边文字显示不全 | 图片卡没写 `object-fit:contain`，或 `img` 上 `transform: scale(>1)` 在 `overflow:hidden` 容器里裁切；改 `contain`，缩放限制 ≤1（如 0.95→1.0），改完 `--only <镜头> --force` 补渲并重新拼接烧字幕 |
 | 动效版整镜只有文字淡入/上移，或全程纯色块+文字、缺少纸面素材 | 缺图形/图像动画：原文图表进纸面图卡并叠红笔圈注；其余镜头联网下载 logo/产品照片/仓库卡片等素材到 `assets/`（无原文配图镜头至少 1 张、整片至少 4 张），做白边相纸卡/缓推/便签盖章动画；`--preview` 两帧确认内容在变，改完 `--only N --force` 补渲 |
 | 画面串上「回吊」「虫新」这类字 | 同音字替身从 `speech.tts.txt` 拷进了画面文字；改回本字，替身只留在配音稿里 |
+| 圈注/下划线飘在空处、圈错行或压到别的字 | 违反 §9.4「圈注/划线位置逐个量过」：用 DOM `Range` 量目标文字真实 bbox 重算坐标，`viewBox` 改成像素级 `0 0 w h`，在对应 cue+1.5s 用 `?shot=N&t=` 截图复核通过后再重渲该镜头并重拼重烧 |
+| 红圈没有闭合（留小口、差一段弧、只画了半圈） | ① 圆只用 `<ellipse>` / `<circle>` 或带 `Z` 且首尾相接的 `<path>`，不要用开放弧线；② `drawStrokes` 在 `p>=0.999` 时把 `stroke-dasharray` 设回 `none`（旧版留 `1` 会在闭合处留缝）；③ 查 `data-cue + data-dur` 是否超过镜头尾巴、圆还没画到 p=1。改完跑 `python3 $SKILL/template/motion-mark-audit.py <slug>`，`circle_not_closed` / `circle_seam_gap` / `circle_path_not_closed` 清零才能重渲 |
+| 下划线画到文字上（穿过字形或压住字脚） | 下划线 SVG/path 的定位或 y 太高：用 Range + canvas `measureText` 算文字墨迹底边（`actualBoundingBoxDescent`），把描边可见上沿（bbox top − strokeWidth/2）移到墨迹底边以下至少 2px；跑 `python3 $SKILL/template/motion-mark-audit.py <slug>` 确认没有 `underline_overlaps_text`，再按 §9.4.1 抽帧复核 |
 | 红笔圈注/叉号/下划线/箭头位置不对，或符号/文本早于对应字幕出现 | 按 §9.4.1 对照 `final.srt` / `timeline.json` 抽帧复核：改 `motion.html` 的坐标、`viewBox` 与 `data-cue`/`cues[k]`，`--only <镜头> --force` 补渲并重拼 `.motion/final-nosub.mp4`，复查通过再烧 `final.mp4` |
 | 每个纸卡/便签上有一条装饰性红色波浪线或长下划线 | 删掉不指向具体内容的红线，只保留对应这句台词的红圈/下划线；改完 `--only <镜头> --force` 补渲并重拼重烧 |
 | 流程箭头一开场全部显示，或比对应条目早出现 | 每个箭头写 `data-cue` 等于下一个条目（或右卡片）的 cue，并用 `data-anim="drop"` / `"rise"`；改完 `--only <镜头> --force` 补渲并重拼重烧 |
 | 图片上的红圈/下划线画偏或全黑 | `.figwrap .overlay` 的 `viewBox` 没和原图一致（如 760×340），或形状漏了 `pathLength="1"` 导致描边填充；改 overlay 坐标系并给形状加 `class="redraw"` + `pathLength="1"`，用 `drawStrokes` 驱动 |
+| 划线/打圈没有描出动画，整条突然出现 | ① 标记直接写在 `<ellipse>`/`<path>` 上时 `drawStrokes` 只遍历子节点、漏掉元素自身（只改了 opacity），补 `el.matches('path,line,polyline,polygon,ellipse,circle,rect')` 把自身纳入；② `data-dur` 太短（<1s），改 `data-dur="1.1"`；改完按 §9.4 对每个标记抽 `cue+0.15s/+0.45s/+0.75s/+1.1s` 多帧复核通过再重渲 |
 | 图注、便签或清单互相压字 | 按 §9.3 重新排纸卡坐标，卡片底边留在 y≤880，且便签不要压住 `.figcap`；`--preview` 复核后 `--only <镜头> --force` 补渲 |
 | 纸夹/铅笔等装饰掉在台面空白处或不在纸卡边角 | 根因是装饰被写成 `.scene` 顶层独立组件、用场景坐标猜位置；把 `.paperclip`/`.pencil` 移进对应大卡片内部作为子元素，用相对卡片的 `right/top` 负偏移压在边角并随卡片一起变换；`--preview` 复核后 `--only <镜头> --force` 补渲 |
 | 便签/纸卡上的字看不清，或卡片与台面同色 | 便签/黑字卡片用了棕色或黄绿色底（深色字压深底），或卡片与台面色差不够（浅色纸卡放浅色 `paper`/`scan` 台面）；按 §9.3 换成米白纸色底配深墨字（或深底配浅色字）并拉开卡片与台面色差，`--preview` 逐张确认文字清晰、四边轮廓清楚后 `--only <镜头> --force` 补渲 |

@@ -79,6 +79,17 @@ fn is_clause_break(c: char) -> bool {
     matches!(c, '，' | '；' | '：' | '—' | ',' | ';' | ':')
 }
 
+/// 代码里的 `::` 是路径分隔符，不是断点。
+fn is_clause_break_at(chars: &[char], at: usize) -> bool {
+    let c = chars[at];
+    if c == ':'
+        && (chars.get(at + 1) == Some(&':') || (at > 0 && chars[at - 1] == ':'))
+    {
+        return false;
+    }
+    is_clause_break(c)
+}
+
 /// 去掉行尾的引号/括号，避免 `。”` 这种尾巴影响“标点是否在行尾”的判断。
 fn trim_tail(text: &str) -> &str {
     text.trim_end_matches(['"', '\'', '”', '’', '」', '』', '）', ')', '】', ']', '》', '〉'])
@@ -107,7 +118,7 @@ fn check_sentence_split(sentences: &[text::Sentence]) -> (Vec<Value>, Vec<Value>
             continue;
         }
         let splittable = (0..chars.len()).any(|at| {
-            is_clause_break(chars[at])
+            is_clause_break_at(&chars, at)
                 && at + 1 >= MIN_PIECE_CHARS
                 && chars.len() - at - 1 >= MIN_PIECE_CHARS
         });
@@ -285,4 +296,19 @@ pub fn run(args: Args) -> Result<()> {
         std::process::exit(1);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_clause_break_at;
+
+    #[test]
+    fn path_separator_is_not_a_clause_break() {
+        let chars: Vec<char> = "`str::from_utf8()`".chars().collect();
+        let at = chars.iter().position(|c| *c == ':').unwrap();
+        assert!(!is_clause_break_at(&chars, at));
+        assert!(!is_clause_break_at(&chars, at + 1));
+        let comma: Vec<char> = "a，b".chars().collect();
+        assert!(is_clause_break_at(&comma, 1));
+    }
 }

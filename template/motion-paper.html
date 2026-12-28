@@ -29,6 +29,7 @@
   - 一个镜头 2–4 个视觉元素；文字只做标题、标签与数据，旁白交给字幕。
   - 画面文字不出现同音字替身（回吊/虫新），同音字只活在 speech.tts.txt。
   - 不要在卡片、便签、贴纸条顶部画装饰性红色波浪线或长下划线；红笔圈注只圈/划当前台词讲的词、数字或图上位置。
+- 红圈必须闭合：用 <ellipse> / <circle>，或带 Z 的闭合 <path>；下划线不能压到字：描边可见上沿要落在文字墨迹底边以下（至少 2px）。写完跑 python3 $SKILL/template/motion-mark-audit.py <slug> 体检。
   - 流程箭头/连接符必须跟随目标条目出现：箭头 data-cue 钉在下一个条目（或右卡片）的 cue，并配 drop/rise 动画，禁止开场全部显示。
 -->
 <style>
@@ -274,10 +275,14 @@ const place = (el, o = {}) => {
 function drawStrokes(el, p) {
   if (!el) return;
   el.style.opacity = p > 0 ? '1' : '0';
-  el.querySelectorAll('path,line,polyline,polygon,ellipse,circle,rect').forEach(s => {
+  const strokes = [];
+  if (el.matches('path,line,polyline,polygon,ellipse,circle,rect')) strokes.push(el);
+  el.querySelectorAll('path,line,polyline,polygon,ellipse,circle,rect').forEach(s => strokes.push(s));
+  strokes.forEach(s => {
     if (!s.hasAttribute('pathLength')) s.setAttribute('pathLength', '1');
-    s.style.strokeDasharray = '1';
-    s.style.strokeDashoffset = String(1 - p);
+    const done = p >= 0.999;
+    s.style.strokeDasharray = done ? 'none' : '1';
+    s.style.strokeDashoffset = done ? '0' : String(1 - p);
     s.style.opacity = p > 0 ? '1' : '0';
   });
 }
